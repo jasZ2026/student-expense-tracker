@@ -14,7 +14,7 @@ find_package(Qt6 COMPONENTS Core Widgets Sql REQUIRED)
 
 # Each MVC layer is its own target, so a Model or Controller that touches a
 # Widgets symbol fails to link instead of quietly depending on the GUI.
-add_library(budget_model STATIC src/BudgetModel.cpp src/DecimalCents.cpp)
+add_library(budget_model STATIC src/BudgetModel.cpp src/DecimalCents.cpp src/SpendingAnalytics.cpp)
 target_include_directories(budget_model PUBLIC src)
 target_link_libraries(budget_model PUBLIC Qt6::Core)
 
