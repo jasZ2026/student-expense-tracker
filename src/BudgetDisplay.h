@@ -13,6 +13,7 @@ struct BudgetRow {
     QString spent;    // matching expenses: this category, inside the period
     QString balance;  // "$8.85 left" or "$4.00 over"
     bool overBudget = false;
+    bool nearLimit = false;  // at least 80% spent but not over
 };
 
 // A budget's current values, ready to fill the editing form.
@@ -48,6 +49,7 @@ struct ActiveBudgetRow {
     int spendingPercent;
     bool overBudget;
     QString dailyAllowance;  // "$0.80/day": what is left spread over the days left
+    bool nearLimit = false;  // at least 80% spent but not over
 };
 
 struct BudgetScreen {

@@ -259,6 +259,12 @@ QColor negativeColor() {
     return QColor(dark ? QStringLiteral("#ff8a80") : QStringLiteral("#b3261e"));
 }
 
+// The stylesheet's near-limit color, for the same reason.
+QColor warningColor() {
+    const bool dark = QApplication::palette().color(QPalette::Window).lightness() < 128;
+    return QColor(dark ? QStringLiteral("#ffb74d") : QStringLiteral("#8a5300"));
+}
+
 QVBoxLayout *makePageLayout(QWidget *page) {
     auto *layout = new QVBoxLayout(page);
     layout->setContentsMargins(16, 16, 16, 16);
@@ -458,6 +464,8 @@ QWidget *BudgetView::makeActiveBudgetRow(const ActiveBudgetRow &budget) {
     heading->addStretch();
     auto *amount = makeLabel(budget.balance, 12, true);
     amount->setProperty("negative", budget.overBudget);
+    amount->setProperty("warning", budget.nearLimit);
+    if (budget.nearLimit) amount->setToolTip(QStringLiteral("Near this budget's limit."));
     heading->addWidget(amount);
     layout->addLayout(heading);
 
@@ -472,6 +480,7 @@ QWidget *BudgetView::makeActiveBudgetRow(const ActiveBudgetRow &budget) {
 
     auto *progress = makeSpendingProgress(QStringLiteral("%1 budget used").arg(budget.category), 4);
     progress->setProperty("negative", budget.overBudget);
+    progress->setProperty("warning", budget.nearLimit);
     progress->setValue(budget.spendingPercent);
     layout->addWidget(progress);
     return widget;
@@ -754,6 +763,7 @@ void BudgetView::applyAppearance() {
     setStyleSheet(QStringLiteral(R"(
         QLabel[muted="true"] { color: %1; }
         QLabel[negative="true"], QLabel[error="true"] { color: %2; }
+        QLabel[warning="true"] { color: %13; }
         QTabWidget#navigationTabs::pane {
             top: -11px; background: %10; border: 1px solid %3; border-radius: 11px;
         }
@@ -766,6 +776,7 @@ void BudgetView::applyAppearance() {
         QProgressBar#homeSpendingProgress { background: %3; border: none; border-radius: 2px; }
         QProgressBar#homeSpendingProgress::chunk { background: %4; border-radius: 2px; }
         QProgressBar#homeSpendingProgress[negative="true"]::chunk { background: %2; }
+        QProgressBar#homeSpendingProgress[warning="true"]::chunk { background: %13; }
         QTabBar#mainNavigation::tab {
             height: 30px; padding: 0 12px; margin: 4px 0;
             background: palette(button); color: palette(button-text);
@@ -847,7 +858,8 @@ void BudgetView::applyAppearance() {
              dark ? QStringLiteral("#92baff") : QStringLiteral("#1758b5"),
              dark ? QStringLiteral("#272727") : QStringLiteral("#f6f6f6"),
              dark ? QStringLiteral("#203757") : QStringLiteral("#e9f2ff"),
-             dark ? QStringLiteral("#2c2c2f") : QStringLiteral("#ffffff")));
+             dark ? QStringLiteral("#2c2c2f") : QStringLiteral("#ffffff"),
+             warningColor().name()));
 }
 
 void BudgetView::changeEvent(QEvent *event) {
@@ -950,6 +962,7 @@ void BudgetView::showScreen(const BudgetScreen &screen) {
         fillRow(budgetsTable_, row, {budget.category, budget.total, budget.spent, budget.balance,
                                      budget.period, budget.perDay});
         if (budget.overBudget) budgetsTable_->item(row, 3)->setForeground(negativeColor());
+        if (budget.nearLimit) budgetsTable_->item(row, 3)->setForeground(warningColor());
     }
     expensesTable_->setRowCount(screen.expenses.size());
     const int visibleExpenseRows = qMin(expensesTable_->rowCount(), kVisibleExpenseHistoryRows);

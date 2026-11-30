@@ -51,7 +51,9 @@ public:
     bool resolveDelete(DeleteChoice choice);
 
 private:
-    bool commitAndShow(bool succeeded, const QString &error, const QString &successMessage);
+    // A successful action shows successMessage, in error style when it carries a warning.
+    bool commitAndShow(bool succeeded, const QString &error, const QString &successMessage,
+                       bool successIsWarning = false);
     // Model indices in the order the screen shows them, so a shown row maps to its item.
     QVector<qsizetype> shownBudgetOrder() const;
     QVector<qsizetype> shownExpenseOrder() const;

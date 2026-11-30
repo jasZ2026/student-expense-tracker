@@ -55,6 +55,16 @@ DecimalCents spentOn(const Budget &budget, const QVector<Expense> &expenses) {
     return spent;
 }
 
+int spendingPercent(const DecimalCents &spent, qint64 limit) {
+    if (spent == 0) return 0;
+    if (spent >= DecimalCents(limit)) return 100;
+    // Only the progress bar uses an approximation. Amounts and overspending stay exact.
+    return qMin(99, static_cast<int>(100.0 * spent.toString().toDouble() / limit));
+}
+
+// A budget at or past this share of its amount is near its limit.
+constexpr int kNearLimitPercent = 80;
+
 QString perDay(qint64 cents) {
     return QStringLiteral("%1/day").arg(formatMoney(DecimalCents(cents)));
 }
@@ -65,6 +75,8 @@ struct BudgetStanding {
     QString spending;  // "$71.15 of $80.00 spent"
     QString balance;   // "$8.85 left" or "$4.00 over"
     bool overBudget;
+    int percent;       // of the amount spent, capped at 100
+    bool nearLimit;    // at least kNearLimitPercent spent but not over
 };
 
 BudgetStanding standingOf(const Budget &budget, const QVector<Expense> &expenses) {
@@ -72,11 +84,12 @@ BudgetStanding standingOf(const Budget &budget, const QVector<Expense> &expenses
     const DecimalCents limit(budget.amountCents);
     const bool overBudget = spent > limit;
     const DecimalCents balance = overBudget ? spent - limit : limit - spent;
+    const int percent = spendingPercent(spent, budget.amountCents);
     return {spent,
             QStringLiteral("%1 of %2 spent").arg(formatMoney(spent), formatMoney(limit)),
             (overBudget ? QStringLiteral("%1 over") : QStringLiteral("%1 left"))
                 .arg(formatMoney(balance)),
-            overBudget};
+            overBudget, percent, !overBudget && percent >= kNearLimitPercent};
 }
 
 // What can be spent each day from today through the budget's last day, both included,
@@ -93,12 +106,6 @@ qint64 dailyAllowanceCents(const BudgetStanding &standing, const Budget &budget,
     return cents.toLongLong() / daysLeft;
 }
 
-int spendingPercent(const DecimalCents &spent, qint64 limit) {
-    if (spent == 0) return 0;
-    if (spent >= DecimalCents(limit)) return 100;
-    // Only the progress bar uses an approximation. Amounts and overspending stay exact.
-    return qMin(99, static_cast<int>(100.0 * spent.toString().toDouble() / limit));
-}
 }
 
 BudgetController::BudgetController(BudgetModel &model) : model_(model) {}
@@ -147,7 +154,7 @@ BudgetScreen BudgetController::screen() const {
                                formatPeriod(budget),
                                usEnglish.toCurrencyString(budget.amountPerDay()),
                                formatMoney(standing.spent), standing.balance,
-                               standing.overBudget});
+                               standing.overBudget, standing.nearLimit});
         if (budget.startDate <= today && today <= budget.endDate) activeRows.append(row);
     }
     std::stable_sort(activeRows.begin(), activeRows.end(), [&](int left, int right) {
@@ -163,8 +170,8 @@ BudgetScreen BudgetController::screen() const {
             ? budget.endDate.toString(QStringLiteral("MMM d")) : formatDate(budget.endDate);
         result.activeBudgets.append({
             row, budget.category, QStringLiteral("Ends %1").arg(endDate), standing.spending,
-            standing.balance, spendingPercent(standing.spent, budget.amountCents),
-            standing.overBudget, perDay(allowance),
+            standing.balance, standing.percent, standing.overBudget, perDay(allowance),
+            standing.nearLimit,
         });
     }
     if (!activeRows.isEmpty()) result.dailyAllowance = perDay(totalAllowance);
@@ -290,7 +297,24 @@ bool BudgetController::addExpense(const QString &amountText, const QDate &date,
                                   const QString &category) {
     QString error;
     const bool saved = model_.addExpense(amountText, date, category, &error);
-    return commitAndShow(saved, error, QStringLiteral("Expense saved."));
+    QString message = QStringLiteral("Expense saved.");
+    bool overBudget = false;
+    if (saved) {
+        // Warn about the budget this expense counts toward, if it is over or near its limit.
+        const Expense &expense = model_.expenses().constLast();
+        for (const Budget &budget : model_.budgets()) {
+            if (!matchesBudget(expense, budget)) continue;
+            const BudgetStanding standing = standingOf(budget, model_.expenses());
+            overBudget = standing.overBudget;
+            if (overBudget)
+                message += QStringLiteral(" %1 is %2 budget.").arg(budget.category, standing.balance);
+            else if (standing.nearLimit)
+                message += QStringLiteral(" %1 has used %2% of its budget: %3.")
+                               .arg(budget.category).arg(standing.percent).arg(standing.balance);
+            break;
+        }
+    }
+    return commitAndShow(saved, error, message, overBudget);
 }
 
 bool BudgetController::requestDeleteBudget(int shownRow) {
@@ -376,7 +400,7 @@ bool BudgetController::askDelete(const PendingDelete &candidate, const QString &
 // error. A failed save does not undo the change, so the action still succeeds. On failure,
 // nothing is saved and only the error is shown.
 bool BudgetController::commitAndShow(bool succeeded, const QString &error,
-                              const QString &successMessage) {
+                                     const QString &successMessage, bool successIsWarning) {
     // Every action ends here, and any action ends a pending question.
     pending_.reset();
     pendingDelete_.reset();
@@ -389,7 +413,7 @@ bool BudgetController::commitAndShow(bool succeeded, const QString &error,
     if (display_) {
         display_->showScreen(screen());
         if (saved)
-            display_->showMessage(successMessage, false);
+            display_->showMessage(successMessage, successIsWarning);
         else
             display_->showMessage(QStringLiteral("Your change was not saved: ") + saveError, true);
     }

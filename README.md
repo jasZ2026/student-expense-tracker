@@ -14,6 +14,7 @@ A native Qt Widgets and C++ walking skeleton for CSCI 187, built on the [course 
 
 The planned daily amount includes both the start and end dates.
 
+- **Budget warnings.** A budget with 80% or more spent is near its limit and shows in amber on Home and in the Budgets table; one that is over shows in red. Saving an expense says where its budget now stands, for example "Expense saved. Dining out has used 88% of its budget: $8.85 left." or, in red, "Expense saved. Dining out is $3.15 over budget."
 - **Daily spending allowance.** Home shows, for each active budget, what is left spread over the days left, today and the last day included, and adds those up as "You can spend $X/day across active budgets". Allowances are rounded down to the cent, so following them never overspends. A budget that is used up or over allows $0.00/day. Meal-plan balance imports and charts are later increments.
 
 - **Saving.** The app saves budgets and expenses after every successful change and loads them when it starts, so they remain available after the app is closed and reopened. If the saved file can't be loaded, the app says so and doesn't overwrite it.
