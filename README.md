@@ -4,15 +4,18 @@ A native Qt Widgets and C++ walking skeleton for CSCI 187, built on the [course 
 
 ## Requirements covered
 
-- Set an initial amount, start date, end date, and category for each budget, and update a budget's amount later.
+- Set an initial amount, start date, end date, and category for each budget. To edit a budget, select it: the form fills with its saved values, and **Update budget** saves any changed category, amount, or dates.
 - View the combined budget total and each budget's amount per day.
-- View categories in the budget list.
+- View categories in the budget list, with each budget's spending and what is left (shown in red when it is over). Spending counts only expenses in that category and inside the budget's dates. Double-click a budget to see those expenses. When the window is too narrow for every column, the table hides Period and Planned per day instead of scrolling sideways or cutting them off; double-clicking a budget still shows both in its details.
 - Reject negative amounts and end dates before start dates in the model.
 - Record expenses with an amount and a date (today by default) in the GUI.
 - View total spending, remaining budget (negative when overspent), and a newest-first list of expenses.
 - Delete a budget or an expense: select its row and click **Delete budget** or **Delete expense**. The app asks you to confirm first. **Deletes can't be undone.**
 
-The daily amount includes both the start and end dates. Meal-plan balance imports and charts are later increments.
+The planned daily amount includes both the start and end dates.
+
+- **Budget warnings.** A budget with 80% or more spent is near its limit and shows in amber on Home and in the Budgets table; one that is over shows in red. Saving an expense says where its budget now stands, for example "Expense saved. Dining out has used 88% of its budget: $8.85 left." or, in red, "Expense saved. Dining out is $3.15 over budget."
+- **Daily spending allowance.** Home shows, for each active budget, what is left spread over the days left, today and the last day included, and adds those up as "You can spend $X/day across active budgets". Allowances are rounded down to the cent, so following them never overspends. A budget that is used up or over allows $0.00/day. Meal-plan balance imports and charts are later increments.
 
 - **Saving.** The app saves budgets and expenses after every successful change and loads them when it starts, so they remain available after the app is closed and reopened. If the saved file can't be loaded, the app says so and doesn't overwrite it.
 - **Entering amounts.** The GUI provides budget entry and update, expense entry, the totals, and the expense list. You type amounts as dollar text, and the model validates them.

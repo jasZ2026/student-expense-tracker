@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QDate>
 #include <QString>
 #include <QVector>
 
@@ -9,6 +10,18 @@ struct BudgetRow {
     QString total;
     QString period;
     QString perDay;
+    QString spent;    // matching expenses: this category, inside the period
+    QString balance;  // "$8.85 left" or "$4.00 over"
+    bool overBudget = false;
+    bool nearLimit = false;  // at least 80% spent but not over
+};
+
+// A budget's current values, ready to fill the editing form.
+struct BudgetForm {
+    QString category;
+    QString amount;  // plain dollars such as "80.00", so it can be typed back unchanged
+    QDate startDate;
+    QDate endDate;
 };
 
 struct ExpenseRow {
@@ -21,6 +34,10 @@ struct BudgetDetails {
     QString category;
     QString period;
     QString totalSpent;
+    QString plannedPerDay;  // the amount spread over every day of the period
+    QString spending;  // "$71.15 of $80.00 spent"
+    QString balance;   // "$8.85 left" or "$4.00 over"
+    bool overBudget = false;
     QVector<ExpenseRow> expenses;  // newest first
 };
 
@@ -32,6 +49,8 @@ struct ActiveBudgetRow {
     QString balance;
     int spendingPercent;
     bool overBudget;
+    QString dailyAllowance;  // "$0.80/day": what is left spread over the days left
+    bool nearLimit = false;  // at least 80% spent but not over
 };
 
 struct BudgetScreen {
@@ -42,6 +61,7 @@ struct BudgetScreen {
     QVector<ExpenseRow> expenses;  // newest first
     int spendingPercent = 0;
     QVector<ActiveBudgetRow> activeBudgets;  // soonest end date first
+    QString dailyAllowance;  // the active budgets' allowances added up; empty when none
 };
 
 // The user's answer to a duplicate-budget question.
