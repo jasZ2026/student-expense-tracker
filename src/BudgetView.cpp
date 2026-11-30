@@ -7,12 +7,14 @@
 #include <QDialog>
 #include <QEvent>
 #include <QFileDialog>
+#include <QFontMetrics>
 #include <QFormLayout>
 #include <QFrame>
 #include <QGraphicsOpacityEffect>
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QHelpEvent>
 #include <QImage>
 #include <QItemSelectionModel>
 #include <QLabel>
@@ -20,6 +22,7 @@
 #include <QMessageBox>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPainterPath>
 #include <QPalette>
 #include <QPixmap>
 #include <QProgressBar>
@@ -38,6 +41,7 @@
 #include <QTabWidget>
 #include <QTableWidget>
 #include <QToolButton>
+#include <QToolTip>
 #include <QVariantAnimation>
 #include <QVBoxLayout>
 #include <QWindow>
@@ -606,6 +610,133 @@ QVBoxLayout *makePageLayout(QWidget *page) {
 }
 }  // namespace
 
+class WeeklySpendingPlot : public QWidget {
+public:
+    WeeklySpendingPlot() {
+        setObjectName(QStringLiteral("weeklySpendingPlot"));
+        setAccessibleName(QStringLiteral("Weekly spending chart, oldest week first"));
+        setFixedHeight(142);
+    }
+
+    void setSpending(const WeeklySpending &spending) {
+        spending_ = spending;
+        QStringList weeks;
+        for (const auto &week : spending_.weeks)
+            weeks.append(QStringLiteral("%1, %2").arg(week.period, week.amount));
+        setAccessibleDescription(weeks.join(QStringLiteral(". ")));
+        update();
+    }
+
+    void setColors(const QColor &accent, const QColor &grid, const QColor &muted) {
+        accent_ = accent;
+        grid_ = grid;
+        muted_ = muted;
+        update();
+    }
+
+protected:
+    void paintEvent(QPaintEvent *) override {
+        const QFont labels = labelFont();
+        const QFontMetrics metrics(labels, this);
+        const QRectF plot = plotBounds(metrics);
+        const qreal columnWidth = plot.width() / WeeklySpending::weekCount;
+        const qreal labelHeight = metrics.height();
+
+        QPainter painter(this);
+        painter.setFont(labels);
+        const std::array<QString, 3> ticks{spending_.topTick, spending_.middleTick, QStringLiteral("$0")};
+        for (size_t index = 0; index < ticks.size(); ++index) {
+            const qreal y = plot.top() + index * plot.height() / 2;
+            painter.setPen(grid_);
+            painter.drawLine(QPointF(plot.left(), y), QPointF(plot.right(), y));
+            painter.setPen(muted_);
+            const QRectF label(0, y - labelHeight / 2, plot.left() - 8, labelHeight);
+            painter.drawText(label, Qt::AlignRight | Qt::AlignVCenter,
+                             metrics.elidedText(ticks.at(index), Qt::ElideRight, int(label.width())));
+        }
+
+        painter.setRenderHint(QPainter::Antialiasing);
+        const qreal barWidth = qMin(42.0, columnWidth * 0.62);
+        QFont values = labels;
+        values.setBold(true);
+        const QFontMetrics valueMetrics(values, this);
+        const int available = int(columnWidth) - 4;
+        for (int index = 0; index < WeeklySpending::weekCount; ++index) {
+            const auto &week = spending_.weeks.at(index);
+            const qreal x = plot.left() + index * columnWidth;
+            const qreal barHeight = week.fraction * plot.height();
+            const qreal barTop = plot.bottom() - barHeight;
+            if (barHeight > 0) {
+                painter.setBrush(accent_);
+                painter.setPen(Qt::NoPen);
+                const QRectF bar(x + (columnWidth - barWidth) / 2, barTop, barWidth, barHeight);
+                const qreal bottomRadius = qMin(3.0, qMin(bar.width(), bar.height()) / 2);
+                const qreal topRadius = qMin(7.0, qMin(bar.width() / 2, bar.height() - bottomRadius));
+                const qreal topDiameter = 2 * topRadius;
+                const qreal bottomDiameter = 2 * bottomRadius;
+
+                QPainterPath shape(QPointF(bar.left() + topRadius, bar.top()));
+                shape.arcTo(bar.right() - topDiameter, bar.top(), topDiameter, topDiameter, 90, -90);
+                shape.arcTo(bar.right() - bottomDiameter, bar.bottom() - bottomDiameter,
+                            bottomDiameter, bottomDiameter, 0, -90);
+                shape.arcTo(bar.left(), bar.bottom() - bottomDiameter,
+                            bottomDiameter, bottomDiameter, -90, -90);
+                shape.arcTo(bar.left(), bar.top(), topDiameter, topDiameter, 180, -90);
+                shape.closeSubpath();
+                painter.drawPath(shape);
+            }
+            painter.setPen(palette().color(QPalette::WindowText));
+            painter.setFont(values);
+            const QRectF amountRect(x, barTop - labelHeight - 3, columnWidth, labelHeight);
+            painter.drawText(amountRect, Qt::AlignCenter,
+                             valueMetrics.elidedText(week.amount, Qt::ElideRight, available));
+            painter.setFont(labels);
+            painter.setPen(muted_);
+            const QRectF dateRect(x, plot.bottom() + 5, columnWidth, labelHeight);
+            painter.drawText(dateRect, Qt::AlignCenter,
+                             metrics.elidedText(week.startLabel, Qt::ElideRight, available));
+        }
+    }
+
+    bool event(QEvent *event) override {
+        if (event->type() != QEvent::ToolTip) return QWidget::event(event);
+
+        auto *help = static_cast<QHelpEvent *>(event);
+        const QRectF plot = plotBounds(QFontMetrics(labelFont(), this));
+        const int x = help->pos().x();
+        if (x < plot.left() || x >= plot.right()) {
+            QToolTip::hideText();
+            event->ignore();
+            return true;
+        }
+        const int index = int((x - plot.left()) * WeeklySpending::weekCount / plot.width());
+        const auto &week = spending_.weeks.at(index);
+        QToolTip::showText(help->globalPos(), QStringLiteral("%1\n%2 spent").arg(week.period, week.amount), this);
+        return true;
+    }
+
+private:
+    QFont labelFont() const {
+        QFont labels = font();
+        labels.setPointSize(11);
+        return labels;
+    }
+
+    QRectF plotBounds(const QFontMetrics &metrics) const {
+        const int tickWidth = qMax(metrics.horizontalAdvance(spending_.topTick),
+                                   metrics.horizontalAdvance(spending_.middleTick));
+        const int left = qMin(width() / 4, tickWidth + 12);
+        const int top = metrics.height() + 4;
+        const int bottom = height() - metrics.height() - 6;
+        return QRectF(left, top, width() - left, bottom - top);
+    }
+
+    WeeklySpending spending_;
+    QColor accent_;
+    QColor grid_;
+    QColor muted_;
+};
+
 class BudgetPageStack : public QStackedWidget {
 public:
     BudgetPageStack() : outgoing_(new QLabel(this)), opacity_(new QGraphicsOpacityEffect(outgoing_)) {
@@ -823,7 +954,44 @@ QWidget *BudgetView::makeHomePage() {
     empty->addLayout(emptyContent);
     empty->addStretch();
     budgets->addWidget(activeBudgetsEmpty_);
-    homeColumns_->addWidget(budgetPanel, 6, Qt::AlignTop);
+
+    auto *budgetColumn = new QWidget;
+    auto *budgetCards = new QVBoxLayout(budgetColumn);
+    budgetCards->setContentsMargins(0, 0, 0, 0);
+    budgetCards->setSpacing(12);
+    budgetCards->addWidget(budgetPanel);
+    homeColumns_->addWidget(budgetColumn, 6, Qt::AlignTop);
+
+    auto *weeklySpending = new QWidget;
+    weeklySpending->setObjectName(QStringLiteral("weeklySpending"));
+    weeklySpending->setProperty("pageCard", true);
+    auto *weeklyLayout = new QVBoxLayout(weeklySpending);
+    weeklyLayout->setContentsMargins(15, 12, 15, 12);
+    weeklyLayout->setSpacing(5);
+
+    auto *weeklyHeader = new QHBoxLayout;
+    auto *weeklyHeading = new QVBoxLayout;
+    weeklyHeading->setSpacing(2);
+    weeklyHeading->addWidget(makeLabel(QStringLiteral("Weekly spending"), 15, true));
+    weeklySpendingPeriod_ = makeLabel(QString(), 11, false, true);
+    weeklySpendingPeriod_->setObjectName(QStringLiteral("weeklySpendingPeriod"));
+    weeklySpendingPeriod_->setWordWrap(true);
+    weeklyHeading->addWidget(weeklySpendingPeriod_);
+    weeklyHeader->addLayout(weeklyHeading);
+    weeklySpendingTotal_ = makeLabel(QString(), 11, false, true);
+    weeklySpendingTotal_->setObjectName(QStringLiteral("weeklySpendingTotal"));
+    weeklySpendingTotal_->setWordWrap(true);
+    weeklySpendingTotal_->setAlignment(Qt::AlignRight | Qt::AlignTop);
+    weeklyHeader->addWidget(weeklySpendingTotal_, 1, Qt::AlignTop);
+    weeklyLayout->addLayout(weeklyHeader);
+
+    weeklySpendingPlot_ = new WeeklySpendingPlot;
+    weeklyLayout->addWidget(weeklySpendingPlot_);
+    weeklySpendingEmpty_ = makeLabel(QStringLiteral("No spending in the past four weeks."),
+                                    11, false, true);
+    weeklySpendingEmpty_->setWordWrap(true);
+    weeklyLayout->addWidget(weeklySpendingEmpty_);
+    budgetCards->addWidget(weeklySpending);
 
     auto *activityPanel = new QWidget;
     activityPanel->setProperty("pageCard", true);
@@ -1273,6 +1441,9 @@ void BudgetView::applyAppearance() {
 #else
     const QColor accent = colors.color(QPalette::Active, QPalette::Highlight);
 #endif
+    const QString muted = dark ? QStringLiteral("#afb3ba") : QStringLiteral("#5b6169");
+    const QString grid = dark ? QStringLiteral("#424449") : QStringLiteral("#d4d7dc");
+    weeklySpendingPlot_->setColors(accent, QColor(grid), QColor(muted));
     // Opaque surfaces and system colors keep both macOS appearances readable.
     setStyleSheet(QStringLiteral(R"(
         QLabel[muted="true"] { color: %1; }
@@ -1381,9 +1552,9 @@ void BudgetView::applyAppearance() {
             border: none; border-bottom: 1px solid %3; padding: 7px 9px;
         }
     )")
-        .arg(dark ? QStringLiteral("#afb3ba") : QStringLiteral("#5b6169"),
+        .arg(muted,
              dark ? QStringLiteral("#ff8a80") : QStringLiteral("#b3261e"),
-             dark ? QStringLiteral("#424449") : QStringLiteral("#d4d7dc"),
+             grid,
              accent.name(), textOnAccent(accent),
              accent.lighter(110).name(), accent.darker(115).name(),
              dark ? QStringLiteral("#7e8289") : QStringLiteral("#7d828a"),
@@ -1508,6 +1679,13 @@ void BudgetView::showHome(const BudgetScreen &screen) {
     activeBudgetsEmptyTitle_->setText(noBudgets ? QStringLiteral("No budgets yet.")
                                               : QStringLiteral("No active budgets."));
     homeMascot_->setVisible(noBudgets);
+
+    const auto &weekly = screen.weeklySpending;
+    weeklySpendingPeriod_->setText(weekly.period);
+    weeklySpendingTotal_->setText(QStringLiteral("%1 total").arg(weekly.total));
+    weeklySpendingPlot_->setSpending(weekly);
+    weeklySpendingPlot_->setVisible(weekly.hasSpending);
+    weeklySpendingEmpty_->setVisible(!weekly.hasSpending);
 
     const bool noExpenses = screen.expenses.isEmpty();
     recentExpensesEmpty_->setVisible(noExpenses);

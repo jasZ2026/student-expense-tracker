@@ -22,6 +22,7 @@ class QResizeEvent;
 class QTabWidget;
 class QTableWidget;
 class QVBoxLayout;
+class WeeklySpendingPlot;
 
 // Draws the screens the controller pushes and forwards raw input to it. It holds no
 // business rules and sees no Model types.
@@ -103,6 +104,10 @@ private:
     QLabel *activeBudgetsEmptyTitle_;
     QLabel *homeMascot_;
     QPushButton *addBudgetAction_;
+    QLabel *weeklySpendingPeriod_;
+    QLabel *weeklySpendingTotal_;
+    QLabel *weeklySpendingEmpty_;
+    WeeklySpendingPlot *weeklySpendingPlot_;
     std::array<RecentExpenseRow, 5> recentExpenses_;
     QLabel *recentExpensesEmpty_;
     QPushButton *recentExpensesAction_;

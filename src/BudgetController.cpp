@@ -10,6 +10,7 @@
 #include <QTextStream>
 
 #include <algorithm>
+#include <cmath>
 #include <numeric>
 #include <optional>
 #include <tuple>
@@ -34,6 +35,67 @@ QString formatMoney(const DecimalCents &cents) {
 
 QString formatDate(const QDate &date) {
     return date.toString(QStringLiteral("MMM d, yyyy"));
+}
+
+QString shortPeriod(const QDate &start, const QDate &end) {
+    if (start.year() != end.year())
+        return QStringLiteral("%1 to %2").arg(formatDate(start), formatDate(end));
+
+    const QString startLabel = start.toString(QStringLiteral("MMM d"));
+    const QString endLabel = end.toString(start.month() == end.month()
+                                             ? QStringLiteral("d") : QStringLiteral("MMM d"));
+    return QStringLiteral("%1–%2").arg(startLabel, endLabel);
+}
+
+WeeklySpending summarizeWeeklySpending(const QVector<Expense> &expenses, const QDate &today,
+                                       const QLocale &currency) {
+    constexpr int daysInWeek = 7;
+    constexpr int dayCount = WeeklySpending::weekCount * daysInWeek;
+    const QDate firstDay = today.addDays(1 - dayCount);
+    std::array<DecimalCents, WeeklySpending::weekCount> totals;
+    DecimalCents total;
+    for (const Expense &expense : expenses) {
+        const qint64 day = firstDay.daysTo(expense.date);
+        if (day < 0 || day >= dayCount) continue;
+        auto &week = totals.at(day / daysInWeek);
+        week = week + expense.amountCents;
+        total = total + expense.amountCents;
+    }
+
+    WeeklySpending chart;
+    chart.period = shortPeriod(firstDay, today);
+    chart.total = formatMoney(total);
+    chart.hasSpending = total != 0;
+
+    // Only the grid and bar heights use approximate values. Currency labels stay exact.
+    const auto peak = std::max_element(totals.cbegin(), totals.cend());
+    const double half = qMax(0.01, peak->toDollarsString().toDouble() / 2.0);
+    const double unit = std::pow(10.0, std::floor(std::log10(half)));
+    const std::array<double, 5> steps{unit, 2 * unit, 2.5 * unit, 5 * unit, 10 * unit};
+    const auto step = std::lower_bound(steps.begin(), steps.end(), half);
+    const double midpoint = step == steps.end() ? steps.back() : *step;
+    const double ceiling = 2 * midpoint;
+    const auto tick = [&currency](double dollars) {
+        // A 2.5-cent tick needs three decimal places. Trim zeros for larger ticks.
+        QString label = currency.toCurrencyString(dollars, QStringLiteral("$"), 3);
+        while (label.endsWith(QLatin1Char('0'))) label.chop(1);
+        if (label.endsWith(QLatin1Char('.'))) label.chop(1);
+        return label;
+    };
+    chart.middleTick = tick(midpoint);
+    chart.topTick = tick(ceiling);
+
+    for (int index = 0; index < WeeklySpending::weekCount; ++index) {
+        const QDate start = firstDay.addDays(index * daysInWeek);
+        const auto &amount = totals.at(index);
+        chart.weeks.at(index) = {
+            start.toString(QStringLiteral("MMM d")),
+            QStringLiteral("%1 to %2").arg(formatDate(start), formatDate(start.addDays(daysInWeek - 1))),
+            formatMoney(amount),
+            qMin(1.0, amount.toDollarsString().toDouble() / ceiling),
+        };
+    }
+    return chart;
 }
 
 QString formatPeriod(const Budget &budget) {
@@ -205,6 +267,7 @@ BudgetScreen BudgetController::screen() const {
     // Per day is display-only and keeps the existing rounded-currency behaviour.
     const QLocale usEnglish(QLocale::English, QLocale::UnitedStates);
     const QDate today = QDate::currentDate();
+    result.weeklySpending = summarizeWeeklySpending(model_.expenses(), today, usEnglish);
     const auto budgetOrder = shownBudgetOrder();
     const auto &budgets = model_.budgets();
     QVector<int> activeRows;
