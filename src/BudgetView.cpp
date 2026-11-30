@@ -5,9 +5,10 @@
 #include <QComboBox>
 #include <QDateEdit>
 #include <QDialog>
-#include <QDialogButtonBox>
 #include <QEvent>
+#include <QFileDialog>
 #include <QFormLayout>
+#include <QFrame>
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -25,7 +26,9 @@
 #include <QScrollArea>
 #include <QSettings>
 #include <QShortcut>
+#include <QStandardPaths>
 #include <QStyle>
+#include <QStyleHints>
 #include <QStyledItemDelegate>
 #include <QStyleOptionTab>
 #include <QTabBar>
@@ -45,8 +48,64 @@ bool macOSPrefersReducedMotion();
 namespace {
 const QString kDateFormat = QStringLiteral("MMM d, yyyy");
 const QString kAnimateTabChanges = QStringLiteral("navigation/animateTabChanges");
+const QString kAppearance = QStringLiteral("appearance/colorScheme");
 constexpr int kExpenseHistoryRowHeight = 48;
 constexpr int kVisibleExpenseHistoryRows = 6;
+
+void applyColorScheme(const QString &mode) {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0) && (defined(Q_OS_MACOS) || defined(Q_OS_WIN))
+    const auto scheme = mode == "light" ? Qt::ColorScheme::Light
+        : mode == "dark" ? Qt::ColorScheme::Dark : Qt::ColorScheme::Unknown;
+    QApplication::styleHints()->setColorScheme(scheme);
+#else
+    if (mode != "light" && mode != "dark") {
+        QApplication::setPalette(QPalette());
+        return;
+    }
+    const bool dark = mode == "dark";
+    const QColor window(dark ? "#1e1e1e" : "#ffffff");
+    const QColor text(dark ? "#eeeeee" : "#202124");
+    const QColor base(dark ? "#252528" : "#ffffff");
+    const QColor button(dark ? "#303034" : "#f4f4f6");
+    QPalette palette(button, window);
+    palette.setColor(QPalette::WindowText, text);
+    palette.setColor(QPalette::Text, text);
+    palette.setColor(QPalette::ButtonText, text);
+    palette.setColor(QPalette::Base, base);
+    palette.setColor(QPalette::AlternateBase, button);
+    palette.setColor(QPalette::PlaceholderText, dark ? QColor("#afb3ba") : QColor("#5b6169"));
+    const QColor accent("#0868df");
+    palette.setColor(QPalette::Highlight, accent);
+    palette.setColor(QPalette::HighlightedText, Qt::white);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
+    palette.setColor(QPalette::Accent, accent);
+#endif
+    palette.setColor(QPalette::Disabled, QPalette::Text, dark ? QColor("#888888") : QColor("#767676"));
+    QApplication::setPalette(palette);
+#endif
+}
+
+void setInlineMessage(QLabel *label, const QString &text, bool isError) {
+    label->setProperty("error", isError);
+    label->style()->unpolish(label);
+    label->style()->polish(label);
+    label->setText(text);
+    label->setVisible(!text.isEmpty());
+}
+
+bool confirmDeletion(QWidget *parent, const QString &title, const QString &message,
+                     const QString &buttonText) {
+    QMessageBox box(parent);
+    box.setIcon(QMessageBox::Question);
+    box.setWindowTitle(title);
+    box.setText(message);
+    auto *remove = box.addButton(buttonText, QMessageBox::DestructiveRole);
+    auto *cancel = box.addButton(QStringLiteral("Cancel"), QMessageBox::RejectRole);
+    box.setDefaultButton(cancel);
+    box.setEscapeButton(cancel);
+    box.exec();
+    return box.clickedButton() == remove;
+}
 
 class ExpenseHistoryDelegate : public QStyledItemDelegate {
 public:
@@ -230,7 +289,7 @@ public:
         setTabBar(bar);
     }
 
-    void addSettings() {
+    void addSettings(BudgetController &controller) {
         auto *gear = new QToolButton;
         gear->setObjectName(QStringLiteral("settingsGear"));
         gear->setText(QStringLiteral("⚙︎"));
@@ -254,12 +313,12 @@ public:
         leadingLayout->addWidget(spacer);
         setCornerWidget(leadingCorner, Qt::TopLeftCorner);
 
-        auto *sheet = makeSettingsSheet(static_cast<NavigationTabBar *>(tabBar()));
+        auto *sheet = makeSettingsSheet(static_cast<NavigationTabBar *>(tabBar()), controller);
         connect(gear, &QToolButton::clicked, sheet, &QDialog::open);
     }
 
 private:
-    QDialog *makeSettingsSheet(NavigationTabBar *bar) {
+    QDialog *makeSettingsSheet(NavigationTabBar *bar, BudgetController &controller) {
 #ifdef Q_OS_MACOS
         auto *sheet = new QDialog(this, Qt::Sheet);
 #else
@@ -277,7 +336,38 @@ private:
         headingFont.setPointSize(16);
         headingFont.setBold(true);
         heading->setFont(headingFont);
-        layout->addWidget(heading);
+        auto *header = new QHBoxLayout;
+        header->addWidget(heading, 1);
+        auto *done = new QPushButton(QStringLiteral("Done"));
+        done->setProperty("primary", true);
+        done->setFixedHeight(32);
+        done->setDefault(true);
+        connect(done, &QPushButton::clicked, sheet, &QDialog::accept);
+        header->addWidget(done);
+        layout->addLayout(header);
+
+        auto *appearance = new QComboBox;
+        appearance->setObjectName(QStringLiteral("settingsAppearance"));
+        appearance->setAccessibleName(QStringLiteral("Appearance"));
+        appearance->setFixedHeight(32);
+        appearance->setMinimumWidth(130);
+        appearance->addItem(QStringLiteral("Follow System"), QStringLiteral("system"));
+        appearance->addItem(QStringLiteral("Light"), QStringLiteral("light"));
+        appearance->addItem(QStringLiteral("Dark"), QStringLiteral("dark"));
+        const auto currentMode = settings_.value(kAppearance, QStringLiteral("system")).toString();
+        appearance->setCurrentIndex(qMax(0, appearance->findData(currentMode)));
+        applyColorScheme(appearance->currentData().toString());
+        connect(appearance, &QComboBox::currentIndexChanged, sheet, [this, appearance] {
+            const auto mode = appearance->currentData().toString();
+            settings_.setValue(kAppearance, mode);
+            applyColorScheme(mode);
+        });
+        auto *appearanceRow = new QHBoxLayout;
+        auto *appearanceLabel = new QLabel(QStringLiteral("Appearance"));
+        appearanceLabel->setBuddy(appearance);
+        appearanceRow->addWidget(appearanceLabel, 1);
+        appearanceRow->addWidget(appearance);
+        layout->addLayout(appearanceRow);
 
         auto *animate = new QCheckBox(QStringLiteral("Animate tab changes"));
         animate->setChecked(settings_.value(kAnimateTabChanges, true).toBool());
@@ -288,13 +378,57 @@ private:
         });
         layout->addWidget(animate);
 
-        auto *buttons = new QDialogButtonBox;
-        auto *done = buttons->addButton(QStringLiteral("Done"), QDialogButtonBox::AcceptRole);
-        done->setProperty("primary", true);
-        done->setFixedHeight(32);
-        done->setDefault(true);
-        connect(buttons, &QDialogButtonBox::accepted, sheet, &QDialog::accept);
-        layout->addWidget(buttons);
+        auto *divider = new QFrame;
+        divider->setObjectName(QStringLiteral("settingsDivider"));
+        divider->setFixedHeight(1);
+        layout->addWidget(divider);
+
+        auto *status = new QLabel;
+        status->setObjectName(QStringLiteral("settingsStatus"));
+        status->setTextFormat(Qt::PlainText);
+        status->setWordWrap(true);
+        status->hide();
+        connect(sheet, &QDialog::finished, status, [status] { setInlineMessage(status, {}, false); });
+
+        auto *exportButton = new QPushButton(QStringLiteral("Export CSV"));
+        exportButton->setObjectName(QStringLiteral("exportCsvAction"));
+        exportButton->setFixedHeight(32);
+        exportButton->setAutoDefault(false);
+        layout->addWidget(exportButton, 0, Qt::AlignLeft);
+        connect(exportButton, &QPushButton::clicked, sheet, [sheet, status, &controller] {
+            QFileDialog dialog(sheet, QStringLiteral("Export CSV"));
+            dialog.setAcceptMode(QFileDialog::AcceptSave);
+            dialog.setNameFilter(QStringLiteral("CSV files (*.csv)"));
+            dialog.setDefaultSuffix(QStringLiteral("csv"));
+            dialog.setDirectory(QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation));
+            dialog.selectFile(QStringLiteral("student-budget.csv"));
+            if (dialog.exec() != QDialog::Accepted) return;
+
+            QString error;
+            if (controller.exportCsv(dialog.selectedFiles().constFirst(), &error))
+                setInlineMessage(status, QStringLiteral("CSV exported."), false);
+            else
+                setInlineMessage(status, QStringLiteral("CSV could not be exported: ") + error, true);
+        });
+        layout->addWidget(status);
+
+        auto *remove = new QPushButton(QStringLiteral("Delete Data"));
+        remove->setObjectName(QStringLiteral("deleteDataAction"));
+        remove->setFixedHeight(32);
+        remove->setAutoDefault(false);
+        layout->addWidget(remove, 0, Qt::AlignLeft);
+        connect(remove, &QPushButton::clicked, sheet, [sheet, status, &controller] {
+            if (!confirmDeletion(sheet, QStringLiteral("Delete all data?"),
+                                 QStringLiteral("Delete all budgets and expenses in the app? "
+                                                "This cannot be undone."),
+                                 QStringLiteral("Delete Data")))
+                return;
+            QString error;
+            if (controller.deleteAllData(&error))
+                setInlineMessage(status, QStringLiteral("All budgets and expenses deleted."), false);
+            else
+                setInlineMessage(status, QStringLiteral("Data could not be deleted: ") + error, true);
+        });
         return sheet;
     }
 
@@ -443,6 +577,11 @@ QVBoxLayout *makePageLayout(QWidget *page) {
 BudgetView::BudgetView(BudgetController &controller, QWidget *parent)
     : QWidget(parent), controller_(controller) {
     setWindowTitle(QStringLiteral("SCU Student Budget"));
+#if defined(Q_OS_MACOS) && QT_VERSION >= QT_VERSION_CHECK(6, 9, 0)
+    if (isWindow()) {
+        setWindowFlags(windowFlags() | Qt::ExpandedClientAreaHint | Qt::NoTitleBarBackgroundHint);
+    }
+#endif
     resize(840, 700);
     QFont bodyFont = font();
     bodyFont.setPointSize(12);
@@ -491,7 +630,7 @@ BudgetView::BudgetView(BudgetController &controller, QWidget *parent)
     feedback_->setWordWrap(true);
     feedback_->hide();
     layout->addWidget(feedback_);
-    navigation->addSettings();
+    navigation->addSettings(controller_);
     applyAppearance();
 }
 
@@ -911,13 +1050,13 @@ void BudgetView::applyAppearance() {
         QLabel[muted="true"] { color: %1; }
         QLabel[negative="true"], QLabel[error="true"] { color: %2; }
         QTabWidget#navigationTabs::pane {
-            top: -11px; background: %10; border: 1px solid %3; border-radius: 11px;
+            top: -11px; background: palette(window); border: none;
         }
         QTabWidget#navigationTabs::tab-bar { alignment: center; }
         QScrollArea#homeScroll, QWidget#homePage,
-        QScrollArea#expenseScroll, QWidget#expensePage { background: %10; border: none; }
-        QWidget#balanceCard, QWidget#quickExpenseAmountCard { background: %11; border-radius: 9px; }
-        QWidget[pageCard="true"] { background: %12; border-radius: 9px; }
+        QScrollArea#expenseScroll, QWidget#expensePage { background: palette(window); border: none; }
+        QWidget#balanceCard, QWidget#quickExpenseAmountCard { background: %10; border-radius: 9px; }
+        QWidget[pageCard="true"] { background: %11; border-radius: 9px; }
         QWidget[recentExpenseRow="true"], QWidget[homeBudgetRow="true"] { border-bottom: 1px solid %3; }
         QProgressBar#homeSpendingProgress { background: %3; border: none; border-radius: 2px; }
         QProgressBar#homeSpendingProgress::chunk { background: %4; border-radius: 2px; }
@@ -962,7 +1101,7 @@ void BudgetView::applyAppearance() {
             border: 1px solid %4;
         }
         QLineEdit#quickExpenseAmount {
-            background: %11; color: palette(text); border: 1px solid %11;
+            background: %10; color: palette(text); border: 1px solid %10;
             border-radius: 5px; padding: 0 3px;
         }
         QLineEdit#quickExpenseAmount:focus { border-color: %4; }
@@ -987,14 +1126,21 @@ void BudgetView::applyAppearance() {
         QPushButton#recentExpensesAction:hover, QPushButton#homeBudgetLink:hover { text-decoration: underline; }
         QPushButton#recentExpensesAction:focus, QPushButton#homeBudgetLink:focus { border-color: %4; }
         QPushButton#deleteExpenseAction { color: %2; }
+        QFrame#settingsDivider { background: %3; border: none; }
+        QPushButton#deleteDataAction {
+            background: #b3261e; color: #ffffff; border-color: #b3261e;
+        }
+        QPushButton#deleteDataAction:hover { background: #982019; border-color: #982019; }
+        QPushButton#deleteDataAction:pressed { background: #7c1a14; border-color: #7c1a14; }
+        QPushButton#deleteDataAction:focus { border-color: palette(text); }
         QTableWidget {
             border: 1px solid %3; border-radius: 6px; background: palette(base);
             selection-background-color: %4; selection-color: %5;
         }
         QTableWidget::item { padding: 5px 9px; border: none; }
         QTableWidget#expenseHistory {
-            border: none; background: %12;
-            selection-background-color: %11; selection-color: palette(text);
+            border: none; background: %11;
+            selection-background-color: %10; selection-color: palette(text);
         }
         QTableWidget#expenseHistory::item { padding: 0 6px; border-bottom: 1px solid %3; }
         QHeaderView::section {
@@ -1009,9 +1155,8 @@ void BudgetView::applyAppearance() {
              accent.lighter(110).name(), accent.darker(115).name(),
              dark ? QStringLiteral("#7e8289") : QStringLiteral("#7d828a"),
              dark ? QStringLiteral("#92baff") : QStringLiteral("#1758b5"),
-             dark ? QStringLiteral("#272727") : QStringLiteral("#f6f6f6"),
              dark ? QStringLiteral("#203757") : QStringLiteral("#e9f2ff"),
-             dark ? QStringLiteral("#2c2c2f") : QStringLiteral("#ffffff")));
+             dark ? QStringLiteral("#2c2c2f") : QStringLiteral("#f3f4f6")));
 }
 
 void BudgetView::changeEvent(QEvent *event) {
@@ -1143,11 +1288,7 @@ void BudgetView::showScreen(const BudgetScreen &screen) {
 }
 
 void BudgetView::showMessage(const QString &text, bool isError) {
-    feedback_->setProperty("error", isError);
-    feedback_->style()->unpolish(feedback_);
-    feedback_->style()->polish(feedback_);
-    feedback_->setText(text);
-    feedback_->setVisible(!text.isEmpty());
+    setInlineMessage(feedback_, text, isError);
 }
 
 void BudgetView::askBudgetConflict(const QString &message) {
@@ -1188,18 +1329,7 @@ void BudgetView::askDeleteConfirmation(const QString &message) {
 }
 
 void BudgetView::showDeleteConfirmation(const QString &message) {
-    QMessageBox box(this);
-    box.setIcon(QMessageBox::Question);
-    box.setWindowTitle(QStringLiteral("Confirm delete"));
-    box.setText(message);
-    QPushButton *del = box.addButton(QStringLiteral("Delete"), QMessageBox::DestructiveRole);
-    QPushButton *cancel = box.addButton(QStringLiteral("Cancel"), QMessageBox::RejectRole);
-    // Cancel is the default so a stray Enter cannot delete; there is no undo.
-    box.setDefaultButton(cancel);
-    box.setEscapeButton(cancel);
-    box.exec();
-
-    // Closing the box without a button counts as Cancel.
-    controller_.resolveDelete(box.clickedButton() == del ? DeleteChoice::Delete
-                                                         : DeleteChoice::Cancel);
+    const bool remove = confirmDeletion(this, QStringLiteral("Confirm delete"), message,
+                                        QStringLiteral("Delete"));
+    controller_.resolveDelete(remove ? DeleteChoice::Delete : DeleteChoice::Cancel);
 }

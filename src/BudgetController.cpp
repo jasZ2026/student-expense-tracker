@@ -4,7 +4,10 @@
 #include "BudgetStore.h"
 #include "DecimalCents.h"
 
+#include <QFileInfo>
 #include <QLocale>
+#include <QSaveFile>
+#include <QTextStream>
 
 #include <algorithm>
 #include <numeric>
@@ -53,6 +56,15 @@ int spendingPercent(const DecimalCents &spent, qint64 limit) {
     // Only the progress bar uses an approximation. Amounts and overspending stay exact.
     return qMin(99, static_cast<int>(100.0 * spent.toString().toDouble() / limit));
 }
+
+QString csvCategory(QString category) {
+    const QString value = category.trimmed();
+    // Keep spreadsheet apps from interpreting a category as a formula.
+    if (!value.isEmpty() && QStringLiteral("=+-@").contains(value.front()))
+        category.prepend(QLatin1Char('\''));
+    category.replace(QStringLiteral("\""), QStringLiteral("\"\""));
+    return QLatin1Char('"') + category + QLatin1Char('"');
+}
 }
 
 BudgetController::BudgetController(BudgetModel &model) : model_(model) {}
@@ -76,6 +88,56 @@ bool BudgetController::loadSaved() {
         return false;
     }
     if (display_) display_->showScreen(screen());
+    return true;
+}
+
+bool BudgetController::exportCsv(const QString &path, QString *error) const {
+    if (!path.endsWith(QStringLiteral(".csv"), Qt::CaseInsensitive) || QFileInfo(path).isSymLink()) {
+        if (error) *error = QStringLiteral("Choose a CSV file that is not a link.");
+        return false;
+    }
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly)) {
+        if (error) *error = file.errorString();
+        return false;
+    }
+
+    QTextStream csv(&file);
+    csv << "Type,Category,Amount (USD),Expense date,Budget start,Budget end\r\n";
+    for (const Budget &budget : model_.budgets()) {
+        csv << "Budget," << csvCategory(budget.category) << ','
+            << DecimalCents(budget.amountCents).toDollarsString() << ",,"
+            << budget.startDate.toString(Qt::ISODate) << ','
+            << budget.endDate.toString(Qt::ISODate) << "\r\n";
+    }
+    for (qsizetype index : shownExpenseOrder()) {
+        const Expense &expense = model_.expenses().at(index);
+        const QString category = expense.category.isEmpty() ? QStringLiteral("Uncategorized")
+                                                           : expense.category;
+        csv << "Expense," << csvCategory(category) << ',' << expense.amountCents.toDollarsString()
+            << ',' << expense.date.toString(Qt::ISODate) << ",,\r\n";
+    }
+    csv.flush();
+    if (csv.status() != QTextStream::Ok || !file.commit()) {
+        if (error) *error = file.errorString();
+        return false;
+    }
+    if (error) error->clear();
+    return true;
+}
+
+bool BudgetController::deleteAllData(QString *error) {
+    BudgetModel empty;
+    if (store_ && !store_->save(empty, error)) return false;
+
+    model_ = std::move(empty);
+    pending_.reset();
+    pendingDelete_.reset();
+    if (display_) {
+        display_->showScreen(screen());
+        display_->showMessage(QString(), false);
+    }
+    if (error) error->clear();
     return true;
 }
 
