@@ -53,6 +53,7 @@ private:
     void hideBudgetDetails();
     void showHome(const BudgetScreen &screen);
     void applyAppearance();
+    void updateResponsiveLayout(int width);
     void saveBudget();
     void updateSelectedBudget();
     void saveExpense();

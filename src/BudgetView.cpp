@@ -577,12 +577,6 @@ QVBoxLayout *makePageLayout(QWidget *page) {
 BudgetView::BudgetView(BudgetController &controller, QWidget *parent)
     : QWidget(parent), controller_(controller) {
     setWindowTitle(QStringLiteral("SCU Student Budget"));
-#if defined(Q_OS_MACOS) && QT_VERSION >= QT_VERSION_CHECK(6, 9, 0)
-    if (isWindow()) {
-        setWindowFlags(windowFlags() | Qt::ExpandedClientAreaHint | Qt::NoTitleBarBackgroundHint);
-    }
-#endif
-    resize(840, 700);
     QFont bodyFont = font();
     bodyFont.setPointSize(12);
     setFont(bodyFont);
@@ -631,7 +625,17 @@ BudgetView::BudgetView(BudgetController &controller, QWidget *parent)
     feedback_->hide();
     layout->addWidget(feedback_);
     navigation->addSettings(controller_);
+    const QSize startupSize(500, 700);
+    updateResponsiveLayout(startupSize.width());
     applyAppearance();
+#if defined(Q_OS_MACOS) && QT_VERSION >= QT_VERSION_CHECK(6, 9, 0)
+    if (isWindow()) {
+        setWindowFlags(windowFlags() | Qt::ExpandedClientAreaHint | Qt::NoTitleBarBackgroundHint);
+        // Initialize the native title bar before setting the full window size.
+        create();
+    }
+#endif
+    resize(startupSize);
 }
 
 QWidget *BudgetView::makeHomePage() {
@@ -1169,9 +1173,13 @@ void BudgetView::changeEvent(QEvent *event) {
 
 void BudgetView::resizeEvent(QResizeEvent *event) {
     QWidget::resizeEvent(event);
+    updateResponsiveLayout(event->size().width());
+}
+
+void BudgetView::updateResponsiveLayout(int width) {
     if (!expenseColumns_) return;
 
-    const bool compact = event->size().width() < 660;
+    const bool compact = width < 660;
     const auto direction = compact ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight;
     if (homeColumns_->direction() == direction) return;
     homeSummary_->setDirection(direction);
