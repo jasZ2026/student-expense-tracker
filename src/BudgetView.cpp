@@ -1,13 +1,17 @@
 #include "BudgetView.h"
 
 #include <QApplication>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDateEdit>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QEvent>
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QImage>
 #include <QItemSelectionModel>
 #include <QLabel>
 #include <QLineEdit>
@@ -19,21 +23,28 @@
 #include <QPushButton>
 #include <QResizeEvent>
 #include <QScrollArea>
+#include <QSettings>
 #include <QShortcut>
 #include <QStyle>
 #include <QStyledItemDelegate>
 #include <QStyleOptionTab>
-#include <QStylePainter>
 #include <QTabBar>
 #include <QTabWidget>
 #include <QTableWidget>
+#include <QToolButton>
+#include <QVariantAnimation>
 #include <QVBoxLayout>
 
 #include <cmath>
 #include <utility>
 
+#ifdef Q_OS_MACOS
+bool macOSPrefersReducedMotion();
+#endif
+
 namespace {
 const QString kDateFormat = QStringLiteral("MMM d, yyyy");
+const QString kAnimateTabChanges = QStringLiteral("navigation/animateTabChanges");
 constexpr int kExpenseHistoryRowHeight = 48;
 constexpr int kVisibleExpenseHistoryRows = 6;
 
@@ -75,14 +86,41 @@ public:
 };
 
 class NavigationTabBar : public QTabBar {
+public:
+    NavigationTabBar() {
+        selectionFade_.setDuration(140);
+        selectionFade_.setStartValue(1.0);
+        selectionFade_.setEndValue(0.0);
+        selectionFade_.setEasingCurve(QEasingCurve::OutQuad);
+        connect(&selectionFade_, &QVariantAnimation::valueChanged, this, [this] { update(); });
+        connect(&selectionFade_, &QVariantAnimation::finished, this, [this] {
+            outgoingFrame_ = QImage();
+            update();
+        });
+        connect(this, &QTabBar::currentChanged, this, &NavigationTabBar::fadeSelection);
+    }
+
+    void setSelectionFadeEnabled(bool enabled) {
+        selectionFadeEnabled_ = enabled;
+    }
+
 protected:
     bool event(QEvent *event) override {
-        // The side tabs paint beyond their hit rectangles, so repaint the joins on hover.
         switch (event->type()) {
         case QEvent::HoverEnter:
         case QEvent::HoverMove:
         case QEvent::HoverLeave:
+            // The side tabs paint beyond their hit rectangles.
             update();
+            break;
+        case QEvent::Hide:
+        case QEvent::Resize:
+        case QEvent::StyleChange:
+        case QEvent::PaletteChange:
+#if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
+        case QEvent::DevicePixelRatioChange:
+#endif
+            stopFade();
             break;
         default:
             break;
@@ -91,8 +129,73 @@ protected:
     }
 
     void paintEvent(QPaintEvent *) override {
+        const qreal scale = devicePixelRatioF();
+        QImage frame(size() * scale, QImage::Format_ARGB32_Premultiplied);
+        frame.setDevicePixelRatio(scale);
+        frame.fill(Qt::transparent);
+        {
+            QPainter painter(&frame);
+            paintTabs(painter);
+        }
+        if (!outgoingFrame_.isNull() && frame.size() == outgoingFrame_.size()) {
+            blendWithOutgoingFrame(frame);
+        }
+        displayedFrame_ = std::move(frame);
+        QPainter painter(this);
+        painter.drawImage(0, 0, displayedFrame_);
+    }
+
+private:
+    bool allowsSelectionFade() const {
+#ifdef Q_OS_MACOS
+        if (macOSPrefersReducedMotion()) return false;
+#endif
+        return selectionFadeEnabled_
+            && style()->styleHint(QStyle::SH_Widget_Animation_Duration, nullptr, this) > 0;
+    }
+
+    void fadeSelection() {
+        if (currentIndex() < 0 || !isVisible() || displayedFrame_.isNull() || !allowsSelectionFade()) {
+            stopFade();
+            update();
+            return;
+        }
+
+        // A quick reversal starts from the last painted blend.
+        selectionFade_.stop();
+        outgoingFrame_ = displayedFrame_;
+        selectionFade_.start();
+        update();
+    }
+
+    void blendWithOutgoingFrame(QImage &incomingFrame) const {
+        // Blend premultiplied pixels so opaque tabs stay opaque over the pane border.
+        constexpr int total = 256;
+        const int outgoingWeight = qRound(selectionFade_.currentValue().toReal() * total);
+        const int incomingWeight = total - outgoingWeight;
+        const auto blend = [=](int outgoing, int incoming) {
+            return (outgoing * outgoingWeight + incoming * incomingWeight + total / 2) / total;
+        };
+        for (int y = 0; y < incomingFrame.height(); ++y) {
+            const auto *outgoing = reinterpret_cast<const QRgb *>(outgoingFrame_.constScanLine(y));
+            auto *incoming = reinterpret_cast<QRgb *>(incomingFrame.scanLine(y));
+            for (int x = 0; x < incomingFrame.width(); ++x) {
+                const QRgb from = outgoing[x];
+                const QRgb to = incoming[x];
+                incoming[x] = qRgba(blend(qRed(from), qRed(to)), blend(qGreen(from), qGreen(to)),
+                                    blend(qBlue(from), qBlue(to)), blend(qAlpha(from), qAlpha(to)));
+            }
+        }
+    }
+
+    void stopFade() {
+        selectionFade_.stop();
+        outgoingFrame_ = QImage();
+        displayedFrame_ = QImage();
+    }
+
+    void paintTabs(QPainter &painter) {
         constexpr int overlap = 5;
-        QStylePainter painter(this);
         for (int index : {0, 2}) {
             QStyleOptionTab label;
             initStyleOption(&label, index);
@@ -103,15 +206,20 @@ protected:
                 shape.rect.setRight(shape.rect.right() + overlap);
             else
                 shape.rect.setLeft(shape.rect.left() - overlap);
-            painter.drawControl(QStyle::CE_TabBarTabShape, shape);
-            painter.drawControl(QStyle::CE_TabBarTabLabel, label);
+            style()->drawControl(QStyle::CE_TabBarTabShape, &shape, &painter, this);
+            style()->drawControl(QStyle::CE_TabBarTabLabel, &label, &painter, this);
         }
 
         // Keep the expense circle in front when either of the side tabs is selected.
         QStyleOptionTab expense;
         initStyleOption(&expense, 1);
-        painter.drawControl(QStyle::CE_TabBarTab, expense);
+        style()->drawControl(QStyle::CE_TabBarTab, &expense, &painter, this);
     }
+
+    QVariantAnimation selectionFade_;
+    QImage outgoingFrame_;
+    QImage displayedFrame_;
+    bool selectionFadeEnabled_ = true;
 };
 
 class NavigationTabs : public QTabWidget {
@@ -121,6 +229,77 @@ public:
         bar->setDrawBase(false);
         setTabBar(bar);
     }
+
+    void addSettings() {
+        auto *gear = new QToolButton;
+        gear->setObjectName(QStringLiteral("settingsGear"));
+        gear->setText(QStringLiteral("⚙︎"));
+        gear->setAccessibleName(QStringLiteral("Settings"));
+        gear->setToolTip(QStringLiteral("Settings"));
+        gear->setFocusPolicy(Qt::StrongFocus);
+        gear->setFixedSize(32, 32);
+
+        auto *trailingCorner = new QWidget;
+        auto *trailingLayout = new QHBoxLayout(trailingCorner);
+        trailingLayout->setContentsMargins(0, 4, 16, 0);
+        trailingLayout->addWidget(gear, 0, Qt::AlignVCenter);
+        setCornerWidget(trailingCorner, Qt::TopRightCorner);
+
+        // Reserve the same width at the other edge to keep the tab group centered.
+        auto *leadingCorner = new QWidget;
+        auto *leadingLayout = new QHBoxLayout(leadingCorner);
+        leadingLayout->setContentsMargins(16, 4, 0, 0);
+        auto *spacer = new QWidget;
+        spacer->setFixedSize(gear->size());
+        leadingLayout->addWidget(spacer);
+        setCornerWidget(leadingCorner, Qt::TopLeftCorner);
+
+        auto *sheet = makeSettingsSheet(static_cast<NavigationTabBar *>(tabBar()));
+        connect(gear, &QToolButton::clicked, sheet, &QDialog::open);
+    }
+
+private:
+    QDialog *makeSettingsSheet(NavigationTabBar *bar) {
+#ifdef Q_OS_MACOS
+        auto *sheet = new QDialog(this, Qt::Sheet);
+#else
+        auto *sheet = new QDialog(this);
+#endif
+        sheet->setObjectName(QStringLiteral("settingsSheet"));
+        sheet->setWindowTitle(QStringLiteral("Settings"));
+        sheet->setMinimumWidth(340);
+        auto *layout = new QVBoxLayout(sheet);
+        layout->setContentsMargins(24, 20, 24, 20);
+        layout->setSpacing(14);
+
+        auto *heading = new QLabel(QStringLiteral("Settings"));
+        QFont headingFont = heading->font();
+        headingFont.setPointSize(16);
+        headingFont.setBold(true);
+        heading->setFont(headingFont);
+        layout->addWidget(heading);
+
+        auto *animate = new QCheckBox(QStringLiteral("Animate tab changes"));
+        animate->setChecked(settings_.value(kAnimateTabChanges, true).toBool());
+        bar->setSelectionFadeEnabled(animate->isChecked());
+        connect(animate, &QCheckBox::toggled, bar, [this, bar](bool enabled) {
+            settings_.setValue(kAnimateTabChanges, enabled);
+            bar->setSelectionFadeEnabled(enabled);
+        });
+        layout->addWidget(animate);
+
+        auto *buttons = new QDialogButtonBox;
+        auto *done = buttons->addButton(QStringLiteral("Done"), QDialogButtonBox::AcceptRole);
+        done->setProperty("primary", true);
+        done->setFixedHeight(32);
+        done->setDefault(true);
+        connect(buttons, &QDialogButtonBox::accepted, sheet, &QDialog::accept);
+        layout->addWidget(buttons);
+        return sheet;
+    }
+
+    QSettings settings_{QSettings::IniFormat, QSettings::UserScope,
+                        QStringLiteral("SCU"), QStringLiteral("Student Budget")};
 };
 
 QString textOnAccent(const QColor &accent) {
@@ -273,7 +452,8 @@ BudgetView::BudgetView(BudgetController &controller, QWidget *parent)
     layout->setContentsMargins(20, 18, 20, 18);
     layout->setSpacing(12);
 
-    tabs_ = new NavigationTabs;
+    auto *navigation = new NavigationTabs;
+    tabs_ = navigation;
     tabs_->setObjectName(QStringLiteral("navigationTabs"));
     tabs_->setAccessibleName(QStringLiteral("Main navigation"));
     tabs_->tabBar()->setObjectName(QStringLiteral("mainNavigation"));
@@ -311,6 +491,7 @@ BudgetView::BudgetView(BudgetController &controller, QWidget *parent)
     feedback_->setWordWrap(true);
     feedback_->hide();
     layout->addWidget(feedback_);
+    navigation->addSettings();
     applyAppearance();
 }
 
@@ -755,6 +936,14 @@ void BudgetView::applyAppearance() {
             background: %4; color: %5; border-color: %4;
         }
         QTabBar#mainNavigation::tab:selected:focus { border-color: palette(text); }
+        QToolButton#settingsGear {
+            font-size: 17px; padding: 0;
+            background: palette(button); color: palette(button-text);
+            border: 1px solid %3; border-radius: 6px;
+        }
+        QToolButton#settingsGear:hover { border-color: %1; }
+        QToolButton#settingsGear:focus { border-color: %4; }
+        QToolButton#settingsGear:pressed { background: palette(mid); }
         QGroupBox { border: 1px solid %3; border-radius: 9px; margin-top: 8px; }
         QGroupBox::title { subcontrol-origin: margin; left: 12px; padding: 0 4px; }
         QLineEdit[amountField="true"], QComboBox, QDateEdit {
