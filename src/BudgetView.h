@@ -9,6 +9,7 @@
 #include <array>
 
 class BudgetPageStack;
+class ExpenseSheet;
 class QComboBox;
 class QDateEdit;
 class QGroupBox;
@@ -56,7 +57,10 @@ private:
     void openBudgetOverview(int row, QPushButton *source);
     void closeBudgetOverview();
     QWidget *makeBudgetsPage();
-    QWidget *makeExpensesPage();
+    QWidget *makeExpenseForm();
+    QWidget *makeExpenseHistoryPage();
+    void closeExpenseHistory();
+    void openExpenseSheet(QWidget *source);
     QWidget *makeBudgetDetailsPanel();
     void toggleBudgetDetails(int row);
     void hideBudgetDetails();
@@ -74,6 +78,8 @@ private:
     BudgetPageStack *pages_;
     QWidget *mainPage_;
     QWidget *budgetOverviewPage_;
+    QWidget *expenseHistoryPage_;
+    ExpenseSheet *expenseSheet_ = nullptr;
     QPushButton *budgetOverviewBack_;
     QPointer<QPushButton> budgetOverviewSource_;
     QLabel *budgetOverviewTitle_;
@@ -98,7 +104,6 @@ private:
     QProgressBar *spendingProgress_;
     QHBoxLayout *homeSummary_ = nullptr;
     QHBoxLayout *homeColumns_ = nullptr;
-    QHBoxLayout *expenseColumns_ = nullptr;
     QVBoxLayout *activeBudgetRows_;
     QWidget *activeBudgetsEmpty_;
     QLabel *activeBudgetsEmptyTitle_;
@@ -112,6 +117,8 @@ private:
     QLabel *recentExpensesEmpty_;
     QPushButton *recentExpensesAction_;
     QLabel *feedback_;
+    QLabel *expenseFeedback_;
+    QLabel *historyFeedback_;
     QTableWidget *budgetsTable_;
     QTableWidget *expensesTable_;
     QWidget *budgetsEmpty_;
