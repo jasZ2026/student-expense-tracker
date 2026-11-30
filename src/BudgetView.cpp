@@ -253,6 +253,12 @@ void alignColumns(QTableWidget *table, const QList<int> &moneyColumns) {
     }
 }
 
+// The stylesheet's negative color, for table cells that a stylesheet property cannot reach.
+QColor negativeColor() {
+    const bool dark = QApplication::palette().color(QPalette::Window).lightness() < 128;
+    return QColor(dark ? QStringLiteral("#ff8a80") : QStringLiteral("#b3261e"));
+}
+
 QVBoxLayout *makePageLayout(QWidget *page) {
     auto *layout = new QVBoxLayout(page);
     layout->setContentsMargins(16, 16, 16, 16);
@@ -512,10 +518,11 @@ QWidget *BudgetView::makeBudgetsPage() {
     heading->addWidget(makeLabel(QStringLiteral("Double-click a budget to see its expenses"), 11, false, true));
     layout->addLayout(heading);
     budgetsTable_ = makeTable({QStringLiteral("Category"), QStringLiteral("Total"),
+                               QStringLiteral("Spent"), QStringLiteral("Left"),
                                QStringLiteral("Period"), QStringLiteral("Per day")});
     budgetsTable_->setAccessibleName(QStringLiteral("Budgets"));
-    alignColumns(budgetsTable_, {1, 3});
-    for (int col : {0, 1, 3})
+    alignColumns(budgetsTable_, {1, 2, 3, 5});
+    for (int col : {0, 1, 2, 3, 5})
         budgetsTable_->horizontalHeader()->setSectionResizeMode(col, QHeaderView::ResizeToContents);
     budgetsEmpty_ = makeEmptyState(budgetsTable_, QStringLiteral("No budgets yet"),
                                    QStringLiteral("Add your first budget above."));
@@ -589,7 +596,11 @@ void BudgetView::toggleBudgetDetails(int row) {
     expandedBudgetRow_ = row;
     budgetDetailsPanel_->setTitle(QStringLiteral("Expenses for %1").arg(details->category));
     budgetDetailsPeriod_->setText(details->period);
-    budgetDetailsTotal_->setText(QStringLiteral("Total spent: %1").arg(details->totalSpent));
+    budgetDetailsTotal_->setText(
+        QStringLiteral("%1 · %2").arg(details->spending, details->balance));
+    budgetDetailsTotal_->setProperty("negative", details->overBudget);
+    budgetDetailsTotal_->style()->unpolish(budgetDetailsTotal_);
+    budgetDetailsTotal_->style()->polish(budgetDetailsTotal_);
     budgetDetailsTable_->setRowCount(details->expenses.size());
     for (int index = 0; index < details->expenses.size(); ++index) {
         const auto &expense = details->expenses.at(index);
@@ -927,7 +938,9 @@ void BudgetView::showScreen(const BudgetScreen &screen) {
     budgetsTable_->setRowCount(screen.budgets.size());
     for (int row = 0; row < screen.budgets.size(); ++row) {
         const BudgetRow &budget = screen.budgets.at(row);
-        fillRow(budgetsTable_, row, {budget.category, budget.total, budget.period, budget.perDay});
+        fillRow(budgetsTable_, row, {budget.category, budget.total, budget.spent, budget.balance,
+                                     budget.period, budget.perDay});
+        if (budget.overBudget) budgetsTable_->item(row, 3)->setForeground(negativeColor());
     }
     expensesTable_->setRowCount(screen.expenses.size());
     const int visibleExpenseRows = qMin(expensesTable_->rowCount(), kVisibleExpenseHistoryRows);

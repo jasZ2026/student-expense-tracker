@@ -6,7 +6,7 @@ A native Qt Widgets and C++ walking skeleton for CSCI 187, built on the [course 
 
 - Set an initial amount, start date, end date, and category for each budget. To edit a budget, select it: the form fills with its saved values, and **Update budget** saves any changed category, amount, or dates.
 - View the combined budget total and each budget's amount per day.
-- View categories in the budget list.
+- View categories in the budget list, with each budget's spending and what is left (shown in red when it is over). Spending counts only expenses in that category and inside the budget's dates. Double-click a budget to see those expenses.
 - Reject negative amounts and end dates before start dates in the model.
 - Record expenses with an amount and a date (today by default) in the GUI.
 - View total spending, remaining budget (negative when overspent), and a newest-first list of expenses.

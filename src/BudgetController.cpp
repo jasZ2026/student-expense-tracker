@@ -47,6 +47,34 @@ bool matchesBudget(const Expense &expense, const Budget &budget) {
            expense.category.compare(budget.category, Qt::CaseInsensitive) == 0;
 }
 
+DecimalCents spentOn(const Budget &budget, const QVector<Expense> &expenses) {
+    DecimalCents spent;
+    for (const Expense &expense : expenses) {
+        if (matchesBudget(expense, budget)) spent = spent + expense.amountCents;
+    }
+    return spent;
+}
+
+// How a budget stands against its matching spending, as view-ready text.
+struct BudgetStanding {
+    DecimalCents spent;
+    QString spending;  // "$71.15 of $80.00 spent"
+    QString balance;   // "$8.85 left" or "$4.00 over"
+    bool overBudget;
+};
+
+BudgetStanding standingOf(const Budget &budget, const QVector<Expense> &expenses) {
+    const DecimalCents spent = spentOn(budget, expenses);
+    const DecimalCents limit(budget.amountCents);
+    const bool overBudget = spent > limit;
+    const DecimalCents balance = overBudget ? spent - limit : limit - spent;
+    return {spent,
+            QStringLiteral("%1 of %2 spent").arg(formatMoney(spent), formatMoney(limit)),
+            (overBudget ? QStringLiteral("%1 over") : QStringLiteral("%1 left"))
+                .arg(formatMoney(balance)),
+            overBudget};
+}
+
 int spendingPercent(const DecimalCents &spent, qint64 limit) {
     if (spent == 0) return 0;
     if (spent >= DecimalCents(limit)) return 100;
@@ -96,9 +124,12 @@ BudgetScreen BudgetController::screen() const {
     QVector<int> activeRows;
     for (int row = 0; row < budgetOrder.size(); ++row) {
         const Budget &budget = budgets.at(budgetOrder.at(row));
+        const BudgetStanding standing = standingOf(budget, model_.expenses());
         result.budgets.append({budget.category, formatMoney(DecimalCents(budget.amountCents)),
                                formatPeriod(budget),
-                               usEnglish.toCurrencyString(budget.amountPerDay())});
+                               usEnglish.toCurrencyString(budget.amountPerDay()),
+                               formatMoney(standing.spent), standing.balance,
+                               standing.overBudget});
         if (budget.startDate <= today && today <= budget.endDate) activeRows.append(row);
     }
     std::stable_sort(activeRows.begin(), activeRows.end(), [&](int left, int right) {
@@ -106,20 +137,13 @@ BudgetScreen BudgetController::screen() const {
     });
     for (int row : activeRows) {
         const Budget &budget = budgets.at(budgetOrder.at(row));
-        DecimalCents spent;
-        for (const Expense &expense : model_.expenses()) {
-            if (matchesBudget(expense, budget)) spent = spent + expense.amountCents;
-        }
-        const DecimalCents limit(budget.amountCents);
-        const bool overBudget = spent > limit;
-        const auto balance = overBudget ? spent - limit : limit - spent;
+        const BudgetStanding standing = standingOf(budget, model_.expenses());
         const QString endDate = budget.endDate.year() == today.year()
             ? budget.endDate.toString(QStringLiteral("MMM d")) : formatDate(budget.endDate);
         result.activeBudgets.append({
-            row, budget.category, QStringLiteral("Ends %1").arg(endDate),
-            QStringLiteral("%1 of %2 spent").arg(formatMoney(spent), formatMoney(limit)),
-            (overBudget ? QStringLiteral("%1 over") : QStringLiteral("%1 left")).arg(formatMoney(balance)),
-            spendingPercent(spent, budget.amountCents), overBudget,
+            row, budget.category, QStringLiteral("Ends %1").arg(endDate), standing.spending,
+            standing.balance, spendingPercent(standing.spent, budget.amountCents),
+            standing.overBudget,
         });
     }
 
@@ -133,15 +157,13 @@ std::optional<BudgetDetails> BudgetController::budgetDetails(int shownRow) const
     if (shownRow < 0 || shownRow >= order.size()) return std::nullopt;
 
     const Budget &budget = model_.budgets().at(order.at(shownRow));
-    BudgetDetails details{budget.category, formatPeriod(budget), QString(), {}};
-    DecimalCents totalSpent;
+    const BudgetStanding standing = standingOf(budget, model_.expenses());
+    BudgetDetails details{budget.category, formatPeriod(budget), formatMoney(standing.spent),
+                          standing.spending, standing.balance, standing.overBudget, {}};
     for (qsizetype index : shownExpenseOrder()) {
         const Expense &expense = model_.expenses().at(index);
-        if (!matchesBudget(expense, budget)) continue;
-        details.expenses.append(formatExpense(expense));
-        totalSpent = totalSpent + expense.amountCents;
+        if (matchesBudget(expense, budget)) details.expenses.append(formatExpense(expense));
     }
-    details.totalSpent = formatMoney(totalSpent);
     return details;
 }
 

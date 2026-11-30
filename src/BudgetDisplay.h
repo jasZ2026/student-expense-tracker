@@ -10,6 +10,9 @@ struct BudgetRow {
     QString total;
     QString period;
     QString perDay;
+    QString spent;    // matching expenses: this category, inside the period
+    QString balance;  // "$8.85 left" or "$4.00 over"
+    bool overBudget = false;
 };
 
 // A budget's current values, ready to fill the editing form.
@@ -30,6 +33,9 @@ struct BudgetDetails {
     QString category;
     QString period;
     QString totalSpent;
+    QString spending;  // "$71.15 of $80.00 spent"
+    QString balance;   // "$8.85 left" or "$4.00 over"
+    bool overBudget = false;
     QVector<ExpenseRow> expenses;  // newest first
 };
 
