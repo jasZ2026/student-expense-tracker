@@ -33,6 +33,7 @@ struct ExpenseRow {
 struct BudgetDetails {
     QString category;
     QString period;
+    QString totalBudget;
     QString totalSpent;
     QString plannedPerDay;  // the amount spread over every day of the period
     QString spending;  // "$71.15 of $80.00 spent"

@@ -249,7 +249,8 @@ std::optional<BudgetDetails> BudgetController::budgetDetails(int shownRow) const
     const Budget &budget = model_.budgets().at(order.at(shownRow));
     const BudgetStanding standing = standingOf(budget, model_.expenses());
     const QLocale usEnglish(QLocale::English, QLocale::UnitedStates);
-    BudgetDetails details{budget.category, formatPeriod(budget), formatMoney(standing.spent),
+    BudgetDetails details{budget.category, formatPeriod(budget),
+                          formatMoney(DecimalCents(budget.amountCents)), formatMoney(standing.spent),
                           usEnglish.toCurrencyString(budget.amountPerDay()), standing.spending,
                           standing.balance, standing.overBudget, {}};
     for (qsizetype index : shownExpenseOrder()) {

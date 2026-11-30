@@ -145,6 +145,7 @@ TEST_CASE("budget details show matching expenses within the selected period") {
     REQUIRE(january.has_value());
     CHECK(january->category == "Groceries");
     CHECK(january->period == controller.screen().budgets.at(0).period);
+    CHECK(january->totalBudget == "$100.00");
     CHECK(january->totalSpent == "$7.255");
     REQUIRE(january->expenses.size() == 3);
     CHECK(january->expenses.at(0).amount == "$3.00");
@@ -153,6 +154,7 @@ TEST_CASE("budget details show matching expenses within the selected period") {
 
     const auto february = controller.budgetDetails(1);
     REQUIRE(february.has_value());
+    CHECK(february->totalBudget == "$120.00");
     CHECK(february->totalSpent == "$8.00");
     CHECK(february->expenses.size() == 1);
 

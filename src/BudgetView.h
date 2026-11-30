@@ -3,10 +3,12 @@
 #include "BudgetController.h"
 
 #include <QPalette>
+#include <QPointer>
 #include <QWidget>
 
 #include <array>
 
+class BudgetPageStack;
 class QComboBox;
 class QDateEdit;
 class QGroupBox;
@@ -49,6 +51,9 @@ private:
 
     QWidget *makeHomePage();
     QWidget *makeActiveBudgetRow(const ActiveBudgetRow &budget);
+    QWidget *makeBudgetOverviewPage();
+    void openBudgetOverview(int row, QPushButton *source);
+    void closeBudgetOverview();
     QWidget *makeBudgetsPage();
     QWidget *makeExpensesPage();
     QWidget *makeBudgetDetailsPanel();
@@ -65,8 +70,19 @@ private:
     void showDeleteConfirmation(const QString &message);
 
     BudgetController &controller_;
+    BudgetPageStack *pages_;
+    QWidget *mainPage_;
+    QWidget *budgetOverviewPage_;
+    QPushButton *budgetOverviewBack_;
+    QPointer<QPushButton> budgetOverviewSource_;
+    QLabel *budgetOverviewTitle_;
+    QLabel *budgetOverviewPeriod_;
+    QLabel *budgetOverviewAmount_;
+    QLabel *budgetOverviewSpent_;
+    QLabel *budgetOverviewBalance_;
+    QTableWidget *budgetOverviewTransactions_;
+    QWidget *budgetOverviewEmpty_;
     QTabWidget *tabs_;
-    int budgetsTab_;
     QComboBox *category_;
     QLineEdit *budgetAmount_;
     QDateEdit *startDate_;
