@@ -4,7 +4,7 @@ A native Qt Widgets and C++ walking skeleton for CSCI 187, built on the [course 
 
 ## Requirements covered
 
-- Set an initial amount, start date, end date, and category for each budget, and update a budget's amount later.
+- Set an initial amount, start date, end date, and category for each budget. To edit a budget, select it: the form fills with its saved values, and **Update budget** saves any changed category, amount, or dates.
 - View the combined budget total and each budget's amount per day.
 - View categories in the budget list.
 - Reject negative amounts and end dates before start dates in the model.

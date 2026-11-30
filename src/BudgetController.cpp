@@ -145,6 +145,18 @@ std::optional<BudgetDetails> BudgetController::budgetDetails(int shownRow) const
     return details;
 }
 
+std::optional<BudgetForm> BudgetController::budgetForm(int shownRow) const {
+    const auto order = shownBudgetOrder();
+    if (shownRow < 0 || shownRow >= order.size()) return std::nullopt;
+
+    const Budget &budget = model_.budgets().at(order.at(shownRow));
+    // Budgets are whole, non-negative cents, so this is exact.
+    const QString amount = QStringLiteral("%1.%2")
+                               .arg(budget.amountCents / 100)
+                               .arg(budget.amountCents % 100, 2, 10, QLatin1Char('0'));
+    return BudgetForm{budget.category, amount, budget.startDate, budget.endDate};
+}
+
 QVector<qsizetype> BudgetController::shownBudgetOrder() const {
     QVector<qsizetype> order(model_.budgets().size());
     std::iota(order.begin(), order.end(), 0);
@@ -216,6 +228,18 @@ bool BudgetController::updateBudgetAmount(int row, const QString &amountText) {
     const std::optional<qint64> cents = BudgetModel::parseBudgetAmount(amountText, &error);
     const bool updated = cents && model_.updateBudgetAmount(row, *cents, &error);
     return commitAndShow(updated, error, QStringLiteral("Budget amount updated."));
+}
+
+bool BudgetController::updateBudget(int shownRow, const QString &category,
+                                    const QString &amountText, const QDate &startDate,
+                                    const QDate &endDate) {
+    QString error;
+    const std::optional<qint64> cents = BudgetModel::parseBudgetAmount(amountText, &error);
+    const auto order = shownBudgetOrder();
+    const qsizetype index = shownRow >= 0 && shownRow < order.size() ? order.at(shownRow) : -1;
+    const bool updated =
+        cents && model_.replaceBudget(index, {category, *cents, startDate, endDate}, &error);
+    return commitAndShow(updated, error, QStringLiteral("Budget updated."));
 }
 
 bool BudgetController::addExpense(const QString &amountText, const QDate &date,

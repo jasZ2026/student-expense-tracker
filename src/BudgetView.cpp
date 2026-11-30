@@ -486,7 +486,8 @@ QWidget *BudgetView::makeBudgetsPage() {
     addField(budgetForm, QStringLiteral("End date"), endDate_);
     auto *addBudget = makeButton(QStringLiteral("Add budget"), true);
     auto *updateBudget = makeButton(QStringLiteral("Update budget"));
-    updateBudget->setToolTip(QStringLiteral("Apply the amount above to the selected budget."));
+    updateBudget->setToolTip(
+        QStringLiteral("Save the category, amount, and dates above to the selected budget."));
     updateBudget->setEnabled(false);
     auto *deleteBudget = makeButton(QStringLiteral("Delete budget"));
     deleteBudget->setEnabled(false);
@@ -531,9 +532,16 @@ QWidget *BudgetView::makeBudgetsPage() {
 
     connect(budgetsTable_, &QTableWidget::itemSelectionChanged, this,
             [this, updateBudget, deleteBudget] {
-                const bool selected = selectedRow(budgetsTable_) >= 0;
-                updateBudget->setEnabled(selected);
-                deleteBudget->setEnabled(selected);
+                const int row = selectedRow(budgetsTable_);
+                updateBudget->setEnabled(row >= 0);
+                deleteBudget->setEnabled(row >= 0);
+                // Start editing from the budget's saved values, not whatever was typed last.
+                if (const auto form = controller_.budgetForm(row)) {
+                    category_->setCurrentText(form->category);
+                    budgetAmount_->setText(form->amount);
+                    startDate_->setDate(form->startDate);
+                    endDate_->setDate(form->endDate);
+                }
             });
     return page;
 }
@@ -859,7 +867,9 @@ void BudgetView::saveBudget() {
 
 void BudgetView::updateSelectedBudget() {
     // Not currentRow(): see selectedRow.
-    controller_.updateBudgetAmount(selectedRow(budgetsTable_), budgetAmount_->text());
+    if (controller_.updateBudget(selectedRow(budgetsTable_), category_->currentText(),
+                                 budgetAmount_->text(), startDate_->date(), endDate_->date()))
+        budgetAmount_->clear();
 }
 
 void BudgetView::saveExpense() {

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QDate>
 #include <QString>
 #include <QVector>
 
@@ -9,6 +10,14 @@ struct BudgetRow {
     QString total;
     QString period;
     QString perDay;
+};
+
+// A budget's current values, ready to fill the editing form.
+struct BudgetForm {
+    QString category;
+    QString amount;  // plain dollars such as "80.00", so it can be typed back unchanged
+    QDate startDate;
+    QDate endDate;
 };
 
 struct ExpenseRow {
