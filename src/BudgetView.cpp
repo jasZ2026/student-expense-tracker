@@ -341,6 +341,9 @@ QWidget *BudgetView::makeHomePage() {
     remaining_ = makeLabel(QStringLiteral("$0.00"), 38, true);
     remaining_->setAccessibleDescription(QStringLiteral("Remaining budget"));
     balance->addWidget(remaining_);
+    dailyAllowance_ = makeLabel(QString(), 12, false, true);
+    dailyAllowance_->setTextFormat(Qt::PlainText);
+    balance->addWidget(dailyAllowance_);
     homeSummary_->addLayout(balance, 1);
 
     auto *spending = new QVBoxLayout;
@@ -459,7 +462,10 @@ QWidget *BudgetView::makeActiveBudgetRow(const ActiveBudgetRow &budget) {
     layout->addLayout(heading);
 
     auto *details = new QHBoxLayout;
-    details->addWidget(makeLabel(budget.endDate, 11, false, true));
+    auto *timing = makeLabel(QStringLiteral("%1 · %2").arg(budget.endDate, budget.dailyAllowance),
+                             11, false, true);
+    timing->setToolTip(QStringLiteral("What is left, spread over the days left including today."));
+    details->addWidget(timing);
     details->addStretch();
     details->addWidget(makeLabel(budget.spending, 11, false, true));
     layout->addLayout(details);
@@ -519,7 +525,7 @@ QWidget *BudgetView::makeBudgetsPage() {
     layout->addLayout(heading);
     budgetsTable_ = makeTable({QStringLiteral("Category"), QStringLiteral("Total"),
                                QStringLiteral("Spent"), QStringLiteral("Left"),
-                               QStringLiteral("Period"), QStringLiteral("Per day")});
+                               QStringLiteral("Period"), QStringLiteral("Planned per day")});
     budgetsTable_->setAccessibleName(QStringLiteral("Budgets"));
     alignColumns(budgetsTable_, {1, 2, 3, 5});
     for (int col : {0, 1, 2, 3, 5})
@@ -894,6 +900,9 @@ void BudgetView::showHome(const BudgetScreen &screen) {
     totalBudget_->setText(QStringLiteral("%1 budgeted").arg(screen.totalBudget));
     totalSpending_->setText(QStringLiteral("%1 spent").arg(screen.totalSpending));
     remaining_->setText(screen.remaining);
+    dailyAllowance_->setText(
+        QStringLiteral("You can spend %1 across active budgets").arg(screen.dailyAllowance));
+    dailyAllowance_->setVisible(!screen.dailyAllowance.isEmpty());
     const bool overBudget = screen.remaining.startsWith(QLatin1Char('-'));
     for (QWidget *widget : std::array<QWidget *, 2>{remaining_, spendingProgress_}) {
         widget->setProperty("negative", overBudget);

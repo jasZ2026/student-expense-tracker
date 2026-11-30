@@ -55,6 +55,10 @@ DecimalCents spentOn(const Budget &budget, const QVector<Expense> &expenses) {
     return spent;
 }
 
+QString perDay(qint64 cents) {
+    return QStringLiteral("%1/day").arg(formatMoney(DecimalCents(cents)));
+}
+
 // How a budget stands against its matching spending, as view-ready text.
 struct BudgetStanding {
     DecimalCents spent;
@@ -73,6 +77,20 @@ BudgetStanding standingOf(const Budget &budget, const QVector<Expense> &expenses
             (overBudget ? QStringLiteral("%1 over") : QStringLiteral("%1 left"))
                 .arg(formatMoney(balance)),
             overBudget};
+}
+
+// What can be spent each day from today through the budget's last day, both included,
+// without going over. Rounded down to whole cents so following it never overspends.
+qint64 dailyAllowanceCents(const BudgetStanding &standing, const Budget &budget,
+                           const QDate &today) {
+    const DecimalCents left = DecimalCents(budget.amountCents) - standing.spent;
+    const qint64 daysLeft = today.daysTo(budget.endDate) + 1;
+    if (standing.overBudget || daysLeft <= 0) return 0;
+    // The whole cents of a non-negative value; floor(floor(x) / n) equals floor(x / n).
+    QString cents = left.toString();
+    const qsizetype point = cents.indexOf(QLatin1Char('.'));
+    if (point >= 0) cents.truncate(point);
+    return cents.toLongLong() / daysLeft;
 }
 
 int spendingPercent(const DecimalCents &spent, qint64 limit) {
@@ -135,17 +153,21 @@ BudgetScreen BudgetController::screen() const {
     std::stable_sort(activeRows.begin(), activeRows.end(), [&](int left, int right) {
         return budgets.at(budgetOrder.at(left)).endDate < budgets.at(budgetOrder.at(right)).endDate;
     });
+    qint64 totalAllowance = 0;
     for (int row : activeRows) {
         const Budget &budget = budgets.at(budgetOrder.at(row));
         const BudgetStanding standing = standingOf(budget, model_.expenses());
+        const qint64 allowance = dailyAllowanceCents(standing, budget, today);
+        totalAllowance += allowance;
         const QString endDate = budget.endDate.year() == today.year()
             ? budget.endDate.toString(QStringLiteral("MMM d")) : formatDate(budget.endDate);
         result.activeBudgets.append({
             row, budget.category, QStringLiteral("Ends %1").arg(endDate), standing.spending,
             standing.balance, spendingPercent(standing.spent, budget.amountCents),
-            standing.overBudget,
+            standing.overBudget, perDay(allowance),
         });
     }
+    if (!activeRows.isEmpty()) result.dailyAllowance = perDay(totalAllowance);
 
     for (qsizetype index : shownExpenseOrder())
         result.expenses.append(formatExpense(model_.expenses().at(index)));

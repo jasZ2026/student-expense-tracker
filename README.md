@@ -12,7 +12,9 @@ A native Qt Widgets and C++ walking skeleton for CSCI 187, built on the [course 
 - View total spending, remaining budget (negative when overspent), and a newest-first list of expenses.
 - Delete a budget or an expense: select its row and click **Delete budget** or **Delete expense**. The app asks you to confirm first. **Deletes can't be undone.**
 
-The daily amount includes both the start and end dates. Meal-plan balance imports and charts are later increments.
+The planned daily amount includes both the start and end dates.
+
+- **Daily spending allowance.** Home shows, for each active budget, what is left spread over the days left, today and the last day included, and adds those up as "You can spend $X/day across active budgets". Allowances are rounded down to the cent, so following them never overspends. A budget that is used up or over allows $0.00/day. Meal-plan balance imports and charts are later increments.
 
 - **Saving.** The app saves budgets and expenses after every successful change and loads them when it starts, so they remain available after the app is closed and reopened. If the saved file can't be loaded, the app says so and doesn't overwrite it.
 - **Entering amounts.** The GUI provides budget entry and update, expense entry, the totals, and the expense list. You type amounts as dollar text, and the model validates them.

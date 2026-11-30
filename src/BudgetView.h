@@ -72,6 +72,7 @@ private:
     QLabel *totalBudget_;
     QLabel *totalSpending_;
     QLabel *remaining_;
+    QLabel *dailyAllowance_;
     QProgressBar *spendingProgress_;
     QHBoxLayout *homeSummary_ = nullptr;
     QHBoxLayout *homeColumns_ = nullptr;

@@ -47,6 +47,7 @@ struct ActiveBudgetRow {
     QString balance;
     int spendingPercent;
     bool overBudget;
+    QString dailyAllowance;  // "$0.80/day": what is left spread over the days left
 };
 
 struct BudgetScreen {
@@ -57,6 +58,7 @@ struct BudgetScreen {
     QVector<ExpenseRow> expenses;  // newest first
     int spendingPercent = 0;
     QVector<ActiveBudgetRow> activeBudgets;  // soonest end date first
+    QString dailyAllowance;  // the active budgets' allowances added up; empty when none
 };
 
 // The user's answer to a duplicate-budget question.
