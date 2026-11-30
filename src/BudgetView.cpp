@@ -53,6 +53,9 @@ const QString kAnimateTabChanges = QStringLiteral("navigation/animateTabChanges"
 const QString kAppearance = QStringLiteral("appearance/colorScheme");
 constexpr int kExpenseHistoryRowHeight = 48;
 constexpr int kVisibleExpenseHistoryRows = 6;
+// Budgets table columns hidden in a compact window.
+constexpr int kPeriodColumn = 4;
+constexpr int kPlannedPerDayColumn = 5;
 
 void applyColorScheme(const QString &mode) {
 #if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0) && (defined(Q_OS_MACOS) || defined(Q_OS_WIN))
@@ -568,6 +571,18 @@ void alignColumns(QTableWidget *table, const QList<int> &moneyColumns) {
     }
 }
 
+// The stylesheet's negative color, for table cells that a stylesheet property cannot reach.
+QColor negativeColor() {
+    const bool dark = QApplication::palette().color(QPalette::Window).lightness() < 128;
+    return QColor(dark ? QStringLiteral("#ff8a80") : QStringLiteral("#b3261e"));
+}
+
+// The stylesheet's near-limit color, for the same reason.
+QColor warningColor() {
+    const bool dark = QApplication::palette().color(QPalette::Window).lightness() < 128;
+    return QColor(dark ? QStringLiteral("#ffb74d") : QStringLiteral("#8a5300"));
+}
+
 QVBoxLayout *makePageLayout(QWidget *page) {
     auto *layout = new QVBoxLayout(page);
     layout->setContentsMargins(16, 16, 16, 16);
@@ -661,6 +676,9 @@ QWidget *BudgetView::makeHomePage() {
     remaining_ = makeLabel(QStringLiteral("$0.00"), 38, true);
     remaining_->setAccessibleDescription(QStringLiteral("Remaining budget"));
     balance->addWidget(remaining_);
+    dailyAllowance_ = makeLabel(QString(), 12, false, true);
+    dailyAllowance_->setTextFormat(Qt::PlainText);
+    balance->addWidget(dailyAllowance_);
     homeSummary_->addLayout(balance, 1);
 
     auto *spending = new QVBoxLayout;
@@ -775,17 +793,23 @@ QWidget *BudgetView::makeActiveBudgetRow(const ActiveBudgetRow &budget) {
     heading->addStretch();
     auto *amount = makeLabel(budget.balance, 12, true);
     amount->setProperty("negative", budget.overBudget);
+    amount->setProperty("warning", budget.nearLimit);
+    if (budget.nearLimit) amount->setToolTip(QStringLiteral("Near this budget's limit."));
     heading->addWidget(amount);
     layout->addLayout(heading);
 
     auto *details = new QHBoxLayout;
-    details->addWidget(makeLabel(budget.endDate, 11, false, true));
+    auto *timing = makeLabel(QStringLiteral("%1 · %2").arg(budget.endDate, budget.dailyAllowance),
+                             11, false, true);
+    timing->setToolTip(QStringLiteral("What is left, spread over the days left including today."));
+    details->addWidget(timing);
     details->addStretch();
     details->addWidget(makeLabel(budget.spending, 11, false, true));
     layout->addLayout(details);
 
     auto *progress = makeSpendingProgress(QStringLiteral("%1 budget used").arg(budget.category), 4);
     progress->setProperty("negative", budget.overBudget);
+    progress->setProperty("warning", budget.nearLimit);
     progress->setValue(budget.spendingPercent);
     layout->addWidget(progress);
     return widget;
@@ -812,7 +836,8 @@ QWidget *BudgetView::makeBudgetsPage() {
     addField(budgetForm, QStringLiteral("End date"), endDate_);
     auto *addBudget = makeButton(QStringLiteral("Add budget"), true);
     auto *updateBudget = makeButton(QStringLiteral("Update budget"));
-    updateBudget->setToolTip(QStringLiteral("Apply the amount above to the selected budget."));
+    updateBudget->setToolTip(
+        QStringLiteral("Save the category, amount, and dates above to the selected budget."));
     updateBudget->setEnabled(false);
     auto *deleteBudget = makeButton(QStringLiteral("Delete budget"));
     deleteBudget->setEnabled(false);
@@ -837,10 +862,14 @@ QWidget *BudgetView::makeBudgetsPage() {
     heading->addWidget(makeLabel(QStringLiteral("Double-click a budget to see its expenses"), 11, false, true));
     layout->addLayout(heading);
     budgetsTable_ = makeTable({QStringLiteral("Category"), QStringLiteral("Total"),
-                               QStringLiteral("Period"), QStringLiteral("Per day")});
+                               QStringLiteral("Spent"), QStringLiteral("Left"),
+                               QStringLiteral("Period"), QStringLiteral("Planned per day")});
     budgetsTable_->setAccessibleName(QStringLiteral("Budgets"));
-    alignColumns(budgetsTable_, {1, 3});
-    for (int col : {0, 1, 3})
+    // Size money columns to their text so four columns fit the narrowest window.
+    budgetsTable_->horizontalHeader()->setMinimumSectionSize(0);
+    budgetsTable_->viewport()->installEventFilter(this);
+    alignColumns(budgetsTable_, {1, 2, 3, 5});
+    for (int col : {0, 1, 2, 3, 5})
         budgetsTable_->horizontalHeader()->setSectionResizeMode(col, QHeaderView::ResizeToContents);
     budgetsEmpty_ = makeEmptyState(budgetsTable_, QStringLiteral("No budgets yet"),
                                    QStringLiteral("Add your first budget above."));
@@ -857,9 +886,16 @@ QWidget *BudgetView::makeBudgetsPage() {
 
     connect(budgetsTable_, &QTableWidget::itemSelectionChanged, this,
             [this, updateBudget, deleteBudget] {
-                const bool selected = selectedRow(budgetsTable_) >= 0;
-                updateBudget->setEnabled(selected);
-                deleteBudget->setEnabled(selected);
+                const int row = selectedRow(budgetsTable_);
+                updateBudget->setEnabled(row >= 0);
+                deleteBudget->setEnabled(row >= 0);
+                // Start editing from the budget's saved values, not whatever was typed last.
+                if (const auto form = controller_.budgetForm(row)) {
+                    category_->setCurrentText(form->category);
+                    budgetAmount_->setText(form->amount);
+                    startDate_->setDate(form->startDate);
+                    endDate_->setDate(form->endDate);
+                }
             });
     return page;
 }
@@ -872,6 +908,7 @@ QWidget *BudgetView::makeBudgetDetailsPanel() {
     auto *header = new QHBoxLayout;
     auto *summary = new QVBoxLayout;
     budgetDetailsPeriod_ = makeLabel(QString(), 11, false, true);
+    budgetDetailsPeriod_->setWordWrap(true);  // the period and planned amount can outgrow a narrow window
     budgetDetailsTotal_ = makeLabel(QString(), 12, true);
     summary->addWidget(budgetDetailsPeriod_);
     summary->addWidget(budgetDetailsTotal_);
@@ -906,8 +943,13 @@ void BudgetView::toggleBudgetDetails(int row) {
     if (!details) return;
     expandedBudgetRow_ = row;
     budgetDetailsPanel_->setTitle(QStringLiteral("Expenses for %1").arg(details->category));
-    budgetDetailsPeriod_->setText(details->period);
-    budgetDetailsTotal_->setText(QStringLiteral("Total spent: %1").arg(details->totalSpent));
+    budgetDetailsPeriod_->setText(
+        QStringLiteral("%1 · Planned %2 per day").arg(details->period, details->plannedPerDay));
+    budgetDetailsTotal_->setText(
+        QStringLiteral("%1 · %2").arg(details->spending, details->balance));
+    budgetDetailsTotal_->setProperty("negative", details->overBudget);
+    budgetDetailsTotal_->style()->unpolish(budgetDetailsTotal_);
+    budgetDetailsTotal_->style()->polish(budgetDetailsTotal_);
     budgetDetailsTable_->setRowCount(details->expenses.size());
     for (int index = 0; index < details->expenses.size(); ++index) {
         const auto &expense = details->expenses.at(index);
@@ -1055,6 +1097,7 @@ void BudgetView::applyAppearance() {
     setStyleSheet(QStringLiteral(R"(
         QLabel[muted="true"] { color: %1; }
         QLabel[negative="true"], QLabel[error="true"] { color: %2; }
+        QLabel[warning="true"] { color: %12; }
         QTabWidget#navigationTabs::pane {
             top: -11px; background: palette(window); border: none;
         }
@@ -1067,6 +1110,7 @@ void BudgetView::applyAppearance() {
         QProgressBar#homeSpendingProgress { background: %3; border: none; border-radius: 2px; }
         QProgressBar#homeSpendingProgress::chunk { background: %4; border-radius: 2px; }
         QProgressBar#homeSpendingProgress[negative="true"]::chunk { background: %2; }
+        QProgressBar#homeSpendingProgress[warning="true"]::chunk { background: %12; }
         QTabBar#mainNavigation::tab {
             height: 30px; padding: 0 12px; margin: 4px 0;
             background: palette(button); color: palette(button-text);
@@ -1162,7 +1206,8 @@ void BudgetView::applyAppearance() {
              dark ? QStringLiteral("#7e8289") : QStringLiteral("#7d828a"),
              dark ? QStringLiteral("#92baff") : QStringLiteral("#1758b5"),
              dark ? QStringLiteral("#203757") : QStringLiteral("#e9f2ff"),
-             dark ? QStringLiteral("#2c2c2f") : QStringLiteral("#f3f4f6")));
+             dark ? QStringLiteral("#2c2c2f") : QStringLiteral("#f3f4f6"),
+             warningColor().name()));
 }
 
 void BudgetView::changeEvent(QEvent *event) {
@@ -1209,6 +1254,31 @@ void BudgetView::updateResponsiveLayout(int width) {
     expenseColumns_->setStretch(1, compact ? 0 : 6);
 }
 
+bool BudgetView::eventFilter(QObject *watched, QEvent *event) {
+    if (watched == budgetsTable_->viewport() && event->type() == QEvent::Resize)
+        fitBudgetColumns();
+    return QWidget::eventFilter(watched, event);
+}
+
+void BudgetView::fitBudgetColumns() {
+    // When all six columns are wider than the table, drop the two the details panel also
+    // shows and let the category take the spare width, instead of squeezing or scrolling.
+    QHeaderView *header = budgetsTable_->horizontalHeader();
+    // QTableView hides this hint; the QAbstractItemView one is public and the same function.
+    const QAbstractItemView *view = budgetsTable_;
+    int needed = 0;
+    for (int col = 0; col < budgetsTable_->columnCount(); ++col) {
+        // A hidden section's hint is 0, so keep the one from when it was last shown.
+        if (!budgetsTable_->isColumnHidden(col))
+            budgetHeaderHints_[col] = header->sectionSizeHint(col);
+        needed += qMax(view->sizeHintForColumn(col), budgetHeaderHints_[col]);
+    }
+    const bool narrow = needed > budgetsTable_->viewport()->width();
+    budgetsTable_->setColumnHidden(kPeriodColumn, narrow);
+    budgetsTable_->setColumnHidden(kPlannedPerDayColumn, narrow);
+    header->setSectionResizeMode(0, narrow ? QHeaderView::Stretch : QHeaderView::ResizeToContents);
+}
+
 void BudgetView::saveBudget() {
     if (controller_.createBudget(category_->currentText(), budgetAmount_->text(),
                                  startDate_->date(), endDate_->date()))
@@ -1217,7 +1287,9 @@ void BudgetView::saveBudget() {
 
 void BudgetView::updateSelectedBudget() {
     // Not currentRow(): see selectedRow.
-    controller_.updateBudgetAmount(selectedRow(budgetsTable_), budgetAmount_->text());
+    if (controller_.updateBudget(selectedRow(budgetsTable_), category_->currentText(),
+                                 budgetAmount_->text(), startDate_->date(), endDate_->date()))
+        budgetAmount_->clear();
 }
 
 void BudgetView::saveExpense() {
@@ -1231,6 +1303,9 @@ void BudgetView::showHome(const BudgetScreen &screen) {
     totalBudget_->setText(QStringLiteral("%1 budgeted").arg(screen.totalBudget));
     totalSpending_->setText(QStringLiteral("%1 spent").arg(screen.totalSpending));
     remaining_->setText(screen.remaining);
+    dailyAllowance_->setText(
+        QStringLiteral("You can spend %1 across active budgets").arg(screen.dailyAllowance));
+    dailyAllowance_->setVisible(!screen.dailyAllowance.isEmpty());
     const bool overBudget = screen.remaining.startsWith(QLatin1Char('-'));
     for (QWidget *widget : std::array<QWidget *, 2>{remaining_, spendingProgress_}) {
         widget->setProperty("negative", overBudget);
@@ -1275,8 +1350,12 @@ void BudgetView::showScreen(const BudgetScreen &screen) {
     budgetsTable_->setRowCount(screen.budgets.size());
     for (int row = 0; row < screen.budgets.size(); ++row) {
         const BudgetRow &budget = screen.budgets.at(row);
-        fillRow(budgetsTable_, row, {budget.category, budget.total, budget.period, budget.perDay});
+        fillRow(budgetsTable_, row, {budget.category, budget.total, budget.spent, budget.balance,
+                                     budget.period, budget.perDay});
+        if (budget.overBudget) budgetsTable_->item(row, 3)->setForeground(negativeColor());
+        if (budget.nearLimit) budgetsTable_->item(row, 3)->setForeground(warningColor());
     }
+    fitBudgetColumns();
     expensesTable_->setRowCount(screen.expenses.size());
     const int visibleExpenseRows = qMin(expensesTable_->rowCount(), kVisibleExpenseHistoryRows);
     expensesTable_->setFixedHeight(visibleExpenseRows > 0

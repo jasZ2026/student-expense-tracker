@@ -27,6 +27,8 @@ public:
     BudgetScreen screen() const;
     // Expenses matching the displayed budget's category and inclusive dates.
     std::optional<BudgetDetails> budgetDetails(int shownRow) const;
+    // The displayed budget's values for the editing form, or nothing for a bad row.
+    std::optional<BudgetForm> budgetForm(int shownRow) const;
 
     // A budget that clashes with an existing one is not added: the display is asked what
     // to do, the request is kept, and this returns false.
@@ -36,6 +38,10 @@ public:
     // false when nothing was pending or the update was rejected.
     bool resolveBudgetConflict(ConflictChoice choice);
     bool updateBudgetAmount(int row, const QString &amountText);
+    // Replaces every field of the displayed budget. It follows the add rules, except that an
+    // overlap the budget already had is allowed.
+    bool updateBudget(int shownRow, const QString &category, const QString &amountText,
+                      const QDate &startDate, const QDate &endDate);
     bool addExpense(const QString &amountText, const QDate &date,
                     const QString &category = QString());
     // shownRow counts rows as the screen shows them. A valid row asks the display to confirm
@@ -48,7 +54,9 @@ public:
     bool resolveDelete(DeleteChoice choice);
 
 private:
-    bool commitAndShow(bool succeeded, const QString &error, const QString &successMessage);
+    // A successful action shows successMessage, in error style when it carries a warning.
+    bool commitAndShow(bool succeeded, const QString &error, const QString &successMessage,
+                       bool successIsWarning = false);
     // Model indices in the order the screen shows them, so a shown row maps to its item.
     QVector<qsizetype> shownBudgetOrder() const;
     QVector<qsizetype> shownExpenseOrder() const;

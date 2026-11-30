@@ -37,6 +37,7 @@ protected:
     void changeEvent(QEvent *event) override;
     void mousePressEvent(QMouseEvent *event) override;
     void resizeEvent(QResizeEvent *event) override;
+    bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
     struct RecentExpenseRow {
@@ -53,6 +54,7 @@ private:
     QWidget *makeBudgetDetailsPanel();
     void toggleBudgetDetails(int row);
     void hideBudgetDetails();
+    void fitBudgetColumns();
     void showHome(const BudgetScreen &screen);
     void applyAppearance();
     void updateResponsiveLayout(int width);
@@ -75,6 +77,7 @@ private:
     QLabel *totalBudget_;
     QLabel *totalSpending_;
     QLabel *remaining_;
+    QLabel *dailyAllowance_;
     QProgressBar *spendingProgress_;
     QHBoxLayout *homeSummary_ = nullptr;
     QHBoxLayout *homeColumns_ = nullptr;
@@ -98,5 +101,6 @@ private:
     QTableWidget *budgetDetailsTable_;
     QWidget *budgetDetailsEmpty_;
     int expandedBudgetRow_ = -1;
+    std::array<int, 6> budgetHeaderHints_{};  // per budgets-table column, from fitBudgetColumns
     QPalette appearancePalette_;
 };
