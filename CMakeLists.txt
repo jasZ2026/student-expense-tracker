@@ -30,6 +30,11 @@ add_executable(app src/main.cpp src/BudgetView.cpp src/ui.qrc)
 target_link_libraries(app PRIVATE budget_controller Qt6::Widgets)
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+    enable_language(OBJCXX)
+    find_library(APPKIT_FRAMEWORK AppKit)
+    target_sources(app PRIVATE src/MacAccessibility.mm)
+    target_link_libraries(app PRIVATE "${APPKIT_FRAMEWORK}")
+
     set(app_name "SCU Student Budget")
     set(app_icon src/assets/app-icon.icns)
     set_source_files_properties("${app_icon}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)

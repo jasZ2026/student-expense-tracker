@@ -92,6 +92,69 @@ TEST_CASE("adding an expense saves its exact amount and date") {
     CHECK(reopened.totalSpendingCents().toString() == QStringLiteral("1234.5"));
 }
 
+TEST_CASE("CSV export includes budgets and expenses with exact amounts and dates") {
+    App app;
+    const auto category = QStringLiteral("Café, \"books\"");
+    REQUIRE(app.controller.createBudget(category, "100.25", kJan1, kJan31));
+    REQUIRE(app.controller.addExpense("12.345", QDate(2026, 1, 9), category));
+    REQUIRE(app.controller.addExpense("2", QDate(2026, 1, 10), "=Example"));
+    REQUIRE(app.controller.addExpense("1", QDate(2026, 1, 8)));
+
+    QString error;
+    REQUIRE_FALSE(app.controller.exportCsv(app.tmp.path(), &error));
+    CHECK_FALSE(error.isEmpty());
+    REQUIRE(app.controller.exportCsv(app.tmp.path("budget.csv"), &error));
+    CHECK(error.isEmpty());
+
+    QFile file(app.tmp.path("budget.csv"));
+    REQUIRE(file.open(QIODevice::ReadOnly));
+    const auto contents = QString::fromUtf8(file.readAll());
+    CHECK(contents == QStringLiteral(
+        "Type,Category,Amount (USD),Expense date,Budget start,Budget end\r\n"
+        "Budget,\"Café, \"\"books\"\"\",100.25,,2026-01-01,2026-01-31\r\n"
+        "Expense,\"'=Example\",2,2026-01-10,,\r\n"
+        "Expense,\"Café, \"\"books\"\"\",12.345,2026-01-09,,\r\n"
+        "Expense,\"Uncategorized\",1,2026-01-08,,\r\n"));
+    CHECK(rawInt(app.tmp.path(), "SELECT COUNT(*) FROM expenses") == 3);
+}
+
+TEST_CASE("deleting all data empties the screen and persists across reopening") {
+    App app;
+    REQUIRE(app.controller.createBudget("Food", "100", kJan1, kJan31));
+    REQUIRE(app.controller.addExpense("12.345", QDate(2026, 1, 9), "Food"));
+    REQUIRE(app.controller.requestDeleteBudget(0));
+
+    QString error;
+    REQUIRE(app.controller.deleteAllData(&error));
+    CHECK(error.isEmpty());
+    REQUIRE_FALSE(app.display.screens.empty());
+    CHECK(app.display.screens.back().budgets.isEmpty());
+    CHECK(app.display.screens.back().expenses.isEmpty());
+    CHECK_FALSE(app.controller.resolveDelete(DeleteChoice::Delete));
+
+    app.closeStore();
+    const BudgetModel reopened = reopen(app.tmp.path());
+    CHECK(reopened.budgets().isEmpty());
+    CHECK(reopened.expenses().isEmpty());
+}
+
+TEST_CASE("a failed delete-all operation preserves both the working and saved data") {
+    App app;
+    REQUIRE(app.controller.createBudget("Food", "100", kJan1, kJan31));
+    REQUIRE(app.controller.addExpense("12.345", QDate(2026, 1, 9), "Food"));
+    REQUIRE(rawExec(app.tmp.path(), {QStringLiteral(
+        "CREATE TRIGGER block_expense_deletion BEFORE DELETE ON expenses "
+        "BEGIN SELECT RAISE(ABORT, 'write failed'); END")}));
+
+    QString error;
+    CHECK_FALSE(app.controller.deleteAllData(&error));
+    CHECK_FALSE(error.isEmpty());
+    CHECK(app.controller.screen().budgets.size() == 1);
+    CHECK(app.controller.screen().expenses.size() == 1);
+    CHECK(rawInt(app.tmp.path(), "SELECT COUNT(*) FROM budgets") == 1);
+    CHECK(rawInt(app.tmp.path(), "SELECT COUNT(*) FROM expenses") == 1);
+}
+
 TEST_CASE("updating a budget amount saves the new amount") {
     App app;
     REQUIRE(app.controller.createBudget("Food", "100", kJan1, kJan31));

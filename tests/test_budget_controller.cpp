@@ -145,6 +145,7 @@ TEST_CASE("budget details show matching expenses within the selected period") {
     REQUIRE(january.has_value());
     CHECK(january->category == "Groceries");
     CHECK(january->period == controller.screen().budgets.at(0).period);
+    CHECK(january->totalBudget == "$100.00");
     CHECK(january->totalSpent == "$7.255");
     REQUIRE(january->expenses.size() == 3);
     CHECK(january->expenses.at(0).amount == "$3.00");
@@ -153,6 +154,7 @@ TEST_CASE("budget details show matching expenses within the selected period") {
 
     const auto february = controller.budgetDetails(1);
     REQUIRE(february.has_value());
+    CHECK(february->totalBudget == "$120.00");
     CHECK(february->totalSpent == "$8.00");
     CHECK(february->expenses.size() == 1);
 
@@ -209,6 +211,47 @@ TEST_CASE("Home spending progress handles expenses without a budget") {
     CHECK(screen.activeBudgets.isEmpty());
     CHECK(screen.remaining == "-$5.00");
     CHECK(screen.spendingPercent == 100);
+}
+
+TEST_CASE("Home weekly spending groups the trailing four weeks across all categories") {
+    BudgetModel model;
+    BudgetController controller(model);
+    const QDate today = QDate::currentDate();
+    REQUIRE(controller.addExpense("90.00", today.addDays(-28), "Groceries"));
+    REQUIRE(controller.addExpense("20.00", today.addDays(-27), "Meal plan"));
+    REQUIRE(controller.addExpense("22.60", today.addDays(-21), "Groceries"));
+    REQUIRE(controller.addExpense("86.40", today.addDays(-20), "Transport"));
+    REQUIRE(controller.addExpense("72.80", today.addDays(-6), "Groceries"));
+    REQUIRE(controller.addExpense("0.005", today));
+    REQUIRE(controller.addExpense("75.00", today.addDays(1), "Groceries"));
+
+    const auto weekly = controller.screen().weeklySpending;
+    CHECK(weekly.hasSpending);
+    CHECK(weekly.total == "$201.805");
+    CHECK(weekly.topTick == "$100");
+    CHECK(weekly.middleTick == "$50");
+    CHECK(weekly.weeks[0].startLabel == today.addDays(-27).toString("MMM d"));
+    CHECK(weekly.weeks[3].startLabel == today.addDays(-6).toString("MMM d"));
+    CHECK(weekly.weeks[0].amount == "$42.60");
+    CHECK(weekly.weeks[1].amount == "$86.40");
+    CHECK(weekly.weeks[2].amount == "$0.00");
+    CHECK(weekly.weeks[3].amount == "$72.805");
+    CHECK(weekly.weeks[1].fraction == doctest::Approx(0.864));
+    CHECK(weekly.weeks[2].fraction == 0);
+}
+
+TEST_CASE("Home weekly spending is empty when all expenses fall outside its dates") {
+    BudgetModel model;
+    BudgetController controller(model);
+    REQUIRE(controller.addExpense("100", QDate::currentDate().addDays(-28)));
+
+    const auto weekly = controller.screen().weeklySpending;
+    CHECK_FALSE(weekly.hasSpending);
+    CHECK(weekly.total == "$0.00");
+    for (const auto &week : weekly.weeks) {
+        CHECK(week.amount == "$0.00");
+        CHECK(week.fraction == 0);
+    }
 }
 
 TEST_CASE("attaching a null display pushes nothing and detaches the old one") {

@@ -21,6 +21,9 @@ public:
     void setStore(BudgetStore *store);
     // Replaces the model with the saved data and shows it, or shows why it could not.
     bool loadSaved();
+    bool exportCsv(const QString &path, QString *error = nullptr) const;
+    // Saves the empty budget before clearing the screen or discarding pending actions.
+    bool deleteAllData(QString *error = nullptr);
     BudgetScreen screen() const;
     // Expenses matching the displayed budget's category and inclusive dates.
     std::optional<BudgetDetails> budgetDetails(int shownRow) const;
