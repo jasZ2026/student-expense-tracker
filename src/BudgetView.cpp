@@ -36,6 +36,9 @@ namespace {
 const QString kDateFormat = QStringLiteral("MMM d, yyyy");
 constexpr int kExpenseHistoryRowHeight = 48;
 constexpr int kVisibleExpenseHistoryRows = 6;
+// Budgets table columns hidden in a compact window.
+constexpr int kPeriodColumn = 4;
+constexpr int kPlannedPerDayColumn = 5;
 
 class ExpenseHistoryDelegate : public QStyledItemDelegate {
 public:
@@ -536,6 +539,8 @@ QWidget *BudgetView::makeBudgetsPage() {
                                QStringLiteral("Spent"), QStringLiteral("Left"),
                                QStringLiteral("Period"), QStringLiteral("Planned per day")});
     budgetsTable_->setAccessibleName(QStringLiteral("Budgets"));
+    // Size money columns to their text so four columns fit the narrowest window.
+    budgetsTable_->horizontalHeader()->setMinimumSectionSize(0);
     alignColumns(budgetsTable_, {1, 2, 3, 5});
     for (int col : {0, 1, 2, 3, 5})
         budgetsTable_->horizontalHeader()->setSectionResizeMode(col, QHeaderView::ResizeToContents);
@@ -886,6 +891,13 @@ void BudgetView::resizeEvent(QResizeEvent *event) {
     expenseColumns_->setDirection(direction);
     expenseColumns_->setStretch(0, compact ? 0 : 5);
     expenseColumns_->setStretch(1, compact ? 0 : 6);
+
+    // Six columns are wider than a compact window, so drop the two the details panel also
+    // shows and let the category take the spare width instead of scrolling sideways.
+    budgetsTable_->setColumnHidden(kPeriodColumn, compact);
+    budgetsTable_->setColumnHidden(kPlannedPerDayColumn, compact);
+    budgetsTable_->horizontalHeader()->setSectionResizeMode(
+        0, compact ? QHeaderView::Stretch : QHeaderView::ResizeToContents);
 }
 
 void BudgetView::saveBudget() {
