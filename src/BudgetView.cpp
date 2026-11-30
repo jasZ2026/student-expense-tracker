@@ -17,6 +17,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QPalette>
 #include <QPixmap>
@@ -37,6 +38,7 @@
 #include <QToolButton>
 #include <QVariantAnimation>
 #include <QVBoxLayout>
+#include <QWindow>
 
 #include <cmath>
 #include <utility>
@@ -1169,6 +1171,20 @@ void BudgetView::changeEvent(QEvent *event) {
          event->type() == QEvent::ApplicationPaletteChange) &&
         appearancePalette_ != QApplication::palette())
         applyAppearance();
+}
+
+void BudgetView::mousePressEvent(QMouseEvent *event) {
+#if defined(Q_OS_MACOS) && QT_VERSION >= QT_VERSION_CHECK(6, 9, 0)
+    auto *handle = windowHandle();
+    // With the title bar blended into the window, the empty header sends its clicks to Qt.
+    if (event->button() == Qt::LeftButton && handle && !isFullScreen()
+        && handle->flags().testFlag(Qt::ExpandedClientAreaHint)
+        && event->position().y() < tabs_->y() && handle->startSystemMove()) {
+        event->accept();
+        return;
+    }
+#endif
+    QWidget::mousePressEvent(event);
 }
 
 void BudgetView::resizeEvent(QResizeEvent *event) {
