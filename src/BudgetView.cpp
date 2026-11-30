@@ -541,6 +541,7 @@ QWidget *BudgetView::makeBudgetsPage() {
     budgetsTable_->setAccessibleName(QStringLiteral("Budgets"));
     // Size money columns to their text so four columns fit the narrowest window.
     budgetsTable_->horizontalHeader()->setMinimumSectionSize(0);
+    budgetsTable_->viewport()->installEventFilter(this);
     alignColumns(budgetsTable_, {1, 2, 3, 5});
     for (int col : {0, 1, 2, 3, 5})
         budgetsTable_->horizontalHeader()->setSectionResizeMode(col, QHeaderView::ResizeToContents);
@@ -581,6 +582,7 @@ QWidget *BudgetView::makeBudgetDetailsPanel() {
     auto *header = new QHBoxLayout;
     auto *summary = new QVBoxLayout;
     budgetDetailsPeriod_ = makeLabel(QString(), 11, false, true);
+    budgetDetailsPeriod_->setWordWrap(true);  // the period and planned amount can outgrow a narrow window
     budgetDetailsTotal_ = makeLabel(QString(), 12, true);
     summary->addWidget(budgetDetailsPeriod_);
     summary->addWidget(budgetDetailsTotal_);
@@ -615,7 +617,8 @@ void BudgetView::toggleBudgetDetails(int row) {
     if (!details) return;
     expandedBudgetRow_ = row;
     budgetDetailsPanel_->setTitle(QStringLiteral("Expenses for %1").arg(details->category));
-    budgetDetailsPeriod_->setText(details->period);
+    budgetDetailsPeriod_->setText(
+        QStringLiteral("%1 · Planned %2 per day").arg(details->period, details->plannedPerDay));
     budgetDetailsTotal_->setText(
         QStringLiteral("%1 · %2").arg(details->spending, details->balance));
     budgetDetailsTotal_->setProperty("negative", details->overBudget);
@@ -891,13 +894,31 @@ void BudgetView::resizeEvent(QResizeEvent *event) {
     expenseColumns_->setDirection(direction);
     expenseColumns_->setStretch(0, compact ? 0 : 5);
     expenseColumns_->setStretch(1, compact ? 0 : 6);
+}
 
-    // Six columns are wider than a compact window, so drop the two the details panel also
-    // shows and let the category take the spare width instead of scrolling sideways.
-    budgetsTable_->setColumnHidden(kPeriodColumn, compact);
-    budgetsTable_->setColumnHidden(kPlannedPerDayColumn, compact);
-    budgetsTable_->horizontalHeader()->setSectionResizeMode(
-        0, compact ? QHeaderView::Stretch : QHeaderView::ResizeToContents);
+bool BudgetView::eventFilter(QObject *watched, QEvent *event) {
+    if (watched == budgetsTable_->viewport() && event->type() == QEvent::Resize)
+        fitBudgetColumns();
+    return QWidget::eventFilter(watched, event);
+}
+
+void BudgetView::fitBudgetColumns() {
+    // When all six columns are wider than the table, drop the two the details panel also
+    // shows and let the category take the spare width, instead of squeezing or scrolling.
+    QHeaderView *header = budgetsTable_->horizontalHeader();
+    // QTableView hides this hint; the QAbstractItemView one is public and the same function.
+    const QAbstractItemView *view = budgetsTable_;
+    int needed = 0;
+    for (int col = 0; col < budgetsTable_->columnCount(); ++col) {
+        // A hidden section's hint is 0, so keep the one from when it was last shown.
+        if (!budgetsTable_->isColumnHidden(col))
+            budgetHeaderHints_[col] = header->sectionSizeHint(col);
+        needed += qMax(view->sizeHintForColumn(col), budgetHeaderHints_[col]);
+    }
+    const bool narrow = needed > budgetsTable_->viewport()->width();
+    budgetsTable_->setColumnHidden(kPeriodColumn, narrow);
+    budgetsTable_->setColumnHidden(kPlannedPerDayColumn, narrow);
+    header->setSectionResizeMode(0, narrow ? QHeaderView::Stretch : QHeaderView::ResizeToContents);
 }
 
 void BudgetView::saveBudget() {
@@ -976,6 +997,7 @@ void BudgetView::showScreen(const BudgetScreen &screen) {
         if (budget.overBudget) budgetsTable_->item(row, 3)->setForeground(negativeColor());
         if (budget.nearLimit) budgetsTable_->item(row, 3)->setForeground(warningColor());
     }
+    fitBudgetColumns();
     expensesTable_->setRowCount(screen.expenses.size());
     const int visibleExpenseRows = qMin(expensesTable_->rowCount(), kVisibleExpenseHistoryRows);
     expensesTable_->setFixedHeight(visibleExpenseRows > 0

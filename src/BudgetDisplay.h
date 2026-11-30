@@ -34,6 +34,7 @@ struct BudgetDetails {
     QString category;
     QString period;
     QString totalSpent;
+    QString plannedPerDay;  // the amount spread over every day of the period
     QString spending;  // "$71.15 of $80.00 spent"
     QString balance;   // "$8.85 left" or "$4.00 over"
     bool overBudget = false;

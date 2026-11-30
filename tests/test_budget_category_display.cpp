@@ -73,3 +73,14 @@ TEST_CASE("a budget's details show spending against the total and the balance") 
     CHECK(details->balance == "$3.15 over");
     CHECK(details->overBudget);
 }
+
+TEST_CASE("a budget's details show its planned amount per day, like the table") {
+    BudgetModel model;
+    BudgetController controller(model);
+    REQUIRE(controller.createBudget("Groceries", "250", kJan1, kJan31));
+
+    const auto details = controller.budgetDetails(0);
+    REQUIRE(details.has_value());
+    CHECK(details->plannedPerDay == "$8.06");
+    CHECK(details->plannedPerDay == controller.screen().budgets.at(0).perDay);
+}
