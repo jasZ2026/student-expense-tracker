@@ -4,6 +4,7 @@
 
 #include <QDate>
 #include <QString>
+#include <QStringList>
 #include <QVector>
 
 #include <optional>
@@ -43,7 +44,7 @@ public:
     bool updateBudget(int shownRow, const QString &category, const QString &amountText,
                       const QDate &startDate, const QDate &endDate);
     bool addExpense(const QString &amountText, const QDate &date,
-                    const QString &category = QString());
+                    const QString &category = QString(), const QStringList &tags = {});
     // shownRow counts rows as the screen shows them. A valid row asks the display to confirm
     // and returns true; a bad row is an error. While a delete is waiting for its answer,
     // another request is refused: it shows nothing and returns false.
@@ -78,6 +79,7 @@ private:
         qsizetype index;
         QString category;
         QString amountCents;  // exact DecimalCents text
+        QStringList tags;
         QDate startDate;      // an expense's date
         QDate endDate;        // budgets only
     };

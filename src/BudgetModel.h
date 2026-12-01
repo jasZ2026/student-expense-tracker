@@ -4,6 +4,7 @@
 
 #include <QDate>
 #include <QString>
+#include <QStringList>
 #include <QVector>
 
 #include <cstddef>
@@ -23,6 +24,7 @@ struct Expense {
     DecimalCents amountCents;  // exact, may hold a fraction of a cent
     QDate date;
     QString category;  // trimmed; empty means uncategorized (saved before categories existed)
+    QStringList tags;  // trimmed, non-empty, and unique without regard to case
 };
 
 class BudgetModel {
@@ -56,6 +58,8 @@ public:
     // The overloads above record no category.
     bool addExpense(const QString &amountDollars, const QDate &date, const QString &category,
                     QString *error = nullptr);
+    bool addExpense(const QString &amountDollars, const QDate &date, const QString &category,
+                    const QStringList &tags, QString *error = nullptr);
 
 private:
     template <typename Amount>
@@ -93,7 +97,7 @@ private:
     static bool checkBudget(const Budget &budget, qint64 otherBudgetsCents, QString *error);
     // Only validated text can reach the exact cents accumulator.
     bool addExpenseCents(const DecimalCents &amountCents, const QDate &date,
-                         const QString &category, QString *error);
+                         const QString &category, const QStringList &tags, QString *error);
     QVector<Budget> budgets_;
     QVector<Expense> expenses_;
     DecimalCents spendingCents_;

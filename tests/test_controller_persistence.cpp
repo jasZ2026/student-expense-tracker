@@ -96,7 +96,9 @@ TEST_CASE("CSV export includes budgets and expenses with exact amounts and dates
     App app;
     const auto category = QStringLiteral("Café, \"books\"");
     REQUIRE(app.controller.createBudget(category, "100.25", kJan1, kJan31));
-    REQUIRE(app.controller.addExpense("12.345", QDate(2026, 1, 9), category));
+    REQUIRE(app.controller.addExpense("12.345", QDate(2026, 1, 9), category,
+                                      {QStringLiteral("Books, supplies"),
+                                       QString::fromUtf8("Semestré")}));
     REQUIRE(app.controller.addExpense("2", QDate(2026, 1, 10), "=Example"));
     REQUIRE(app.controller.addExpense("1", QDate(2026, 1, 8)));
 
@@ -110,11 +112,11 @@ TEST_CASE("CSV export includes budgets and expenses with exact amounts and dates
     REQUIRE(file.open(QIODevice::ReadOnly));
     const auto contents = QString::fromUtf8(file.readAll());
     CHECK(contents == QStringLiteral(
-        "Type,Category,Amount (USD),Expense date,Budget start,Budget end\r\n"
-        "Budget,\"Café, \"\"books\"\"\",100.25,,2026-01-01,2026-01-31\r\n"
-        "Expense,\"'=Example\",2,2026-01-10,,\r\n"
-        "Expense,\"Café, \"\"books\"\"\",12.345,2026-01-09,,\r\n"
-        "Expense,\"Uncategorized\",1,2026-01-08,,\r\n"));
+        "Type,Category,Amount (USD),Expense date,Budget start,Budget end,Tags\r\n"
+        "Budget,\"Café, \"\"books\"\"\",100.25,,2026-01-01,2026-01-31,\r\n"
+        "Expense,\"'=Example\",2,2026-01-10,,,\r\n"
+        "Expense,\"Café, \"\"books\"\"\",12.345,2026-01-09,,,\"Books, supplies; Semestré\"\r\n"
+        "Expense,\"Uncategorized\",1,2026-01-08,,,\r\n"));
     CHECK(rawInt(app.tmp.path(), "SELECT COUNT(*) FROM expenses") == 3);
 }
 
@@ -348,7 +350,7 @@ TEST_CASE("loadSaved on a corrupt file returns false and shows a load-failed err
 
 TEST_CASE("loadSaved on a newer-version file names the version problem") {
     TempDir tmp;
-    REQUIRE(writeRawDatabase(tmp.path(), 3, {}));
+    REQUIRE(writeRawDatabase(tmp.path(), 4, {}));
     BudgetStore store(tmp.path());
     BudgetModel model;
     BudgetController controller(model);

@@ -74,6 +74,7 @@ These features came from user research but are not needed for the MVP.
 
 ### Search and charts
 
+- The user can add descriptive tags to an expense independently of its category and view the tags in expense history.
 - The user can filter spending entries by date, amount, category, or budget period.
 - The user can view spending by category as a pie chart and compare categories or periods with a bar chart.
 
@@ -100,5 +101,6 @@ The walking skeleton proves the full path from the Qt user interface through the
 | Keep data after the app closes | Done. Budgets and expenses are saved to a SQLite file named `budget.sqlite` after every successful change and loaded when the app starts. The file is in the per-user app data folder, for example `~/Library/Application Support/SCU Student Budget/` on macOS. |
 | Show a daily amount for each budget | Done (from the later daily-limit requirement) |
 | Pick a category for each expense | Done in the GUI. The expense list shows the category. |
+| Add and view expense tags | Done in the GUI. Tags are attached to individual expenses and remain separate from category. |
 | Prevent a second budget for the same category and dates | Done. Adding a budget that clashes with an existing one asks whether to update the existing budget, choose another category, or cancel. |
 | Delete a budget or an expense | Done in the GUI: select a row and click Delete budget or Delete expense, then confirm. There is no undo. |
