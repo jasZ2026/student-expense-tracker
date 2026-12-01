@@ -12,12 +12,13 @@
 #include <QFormLayout>
 #include <QFrame>
 #include <QGraphicsOpacityEffect>
-#include <QGroupBox>
+#include <QHash>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QHelpEvent>
 #include <QImage>
 #include <QItemSelectionModel>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
@@ -27,6 +28,7 @@
 #include <QPalette>
 #include <QPixmap>
 #include <QProgressBar>
+#include <QPropertyAnimation>
 #include <QPushButton>
 #include <QRegion>
 #include <QResizeEvent>
@@ -61,11 +63,9 @@ const QString kDateFormat = QStringLiteral("MMM d, yyyy");
 const QString kAnimateTabChanges = QStringLiteral("navigation/animateTabChanges");
 const QString kAppearance = QStringLiteral("appearance/colorScheme");
 constexpr int kNavigationFadeDuration = 140;
+constexpr int kBudgetEntranceDuration = 280;
 constexpr int kExpenseHistoryRowHeight = 54;
 constexpr int kSheetRadius = 20;
-// Budgets table columns hidden in a compact window.
-constexpr int kPeriodColumn = 4;
-constexpr int kPlannedPerDayColumn = 5;
 
 QSettings navigationSettings() {
     return QSettings(QSettings::IniFormat, QSettings::UserScope,
@@ -537,6 +537,23 @@ QLabel *makeLabel(const QString &text, int size, bool bold = false, bool muted =
     return label;
 }
 
+// A single keyboard and accessibility target for the whole card.
+class BudgetCard : public QPushButton {
+public:
+    QSize sizeHint() const override { return layout()->sizeHint(); }
+    QSize minimumSizeHint() const override { return layout()->minimumSize(); }
+
+protected:
+    void keyPressEvent(QKeyEvent *event) override {
+        if (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) {
+            click();
+            event->accept();
+            return;
+        }
+        QPushButton::keyPressEvent(event);
+    }
+};
+
 QProgressBar *makeSpendingProgress(const QString &accessibleName, int height) {
     auto *progress = new QProgressBar;
     progress->setObjectName(QStringLiteral("homeSpendingProgress"));
@@ -838,7 +855,6 @@ public:
         outgoing_->setGraphicsEffect(opacity_);
         outgoing_->hide();
 
-        fade_.setDuration(kNavigationFadeDuration);
         fade_.setStartValue(1.0);
         fade_.setEndValue(0.0);
         fade_.setEasingCurve(QEasingCurve::OutQuad);
@@ -848,7 +864,7 @@ public:
         connect(&fade_, &QVariantAnimation::finished, this, &BudgetPageStack::stopFade);
     }
 
-    void showPage(QWidget *page) {
+    void showPage(QWidget *page, int duration = kNavigationFadeDuration) {
         if (page == currentWidget()) return;
 
         QPixmap frame;
@@ -866,6 +882,7 @@ public:
         opacity_->setOpacity(1.0);
         outgoing_->raise();
         outgoing_->show();
+        fade_.setDuration(duration);
         fade_.start();
     }
 
@@ -1036,6 +1053,8 @@ BudgetView::BudgetView(BudgetController &controller, QWidget *parent)
     pages_->addWidget(mainPage_);
     budgetOverviewPage_ = makeBudgetOverviewPage();
     pages_->addWidget(budgetOverviewPage_);
+    budgetEditorPage_ = makeBudgetEditor();
+    pages_->addWidget(budgetEditorPage_);
     expenseHistoryPage_ = makeExpenseHistoryPage();
     pages_->addWidget(expenseHistoryPage_);
     layout->addWidget(pages_, 1);
@@ -1067,7 +1086,7 @@ BudgetView::BudgetView(BudgetController &controller, QWidget *parent)
     });
     connect(addBudgetAction_, &QPushButton::clicked, this, [this, budgetsTab] {
         tabs_->setCurrentIndex(budgetsTab);
-        budgetAmount_->setFocus();
+        openBudgetEditor(-1);
     });
     connect(tabs_, &QTabWidget::currentChanged, this, [this, homeTab](int tab) {
         if (tab == homeTab) showHome(controller_.screen());
@@ -1084,9 +1103,17 @@ BudgetView::BudgetView(BudgetController &controller, QWidget *parent)
     });
     header->addWidget(pageTitle);
     header->addStretch();
-    header->addWidget(feedback_);
+    newBudgetAction_ = makeButton(QStringLiteral("Add budget"));
+    newBudgetAction_->setObjectName(QStringLiteral("newBudgetAction"));
+    newBudgetAction_->hide();
+    connect(newBudgetAction_, &QPushButton::clicked, this, [this] { openBudgetEditor(-1); });
+    connect(tabs_, &QTabWidget::currentChanged, this, [this, budgetsTab](int tab) {
+        newBudgetAction_->setVisible(tab == budgetsTab);
+    });
+    header->addWidget(newBudgetAction_);
     header->addWidget(navigation->makeSettingsButton(controller_), 0, Qt::AlignTop);
     mainLayout->addLayout(header);
+    mainLayout->addWidget(feedback_);
     mainLayout->addWidget(tabs_, 1);
     expenseSheet_ = new ExpenseSheet(pages_, makeExpenseForm(), this);
     const QSize startupSize(500, 700);
@@ -1310,6 +1337,22 @@ QWidget *BudgetView::makeBudgetOverviewPage() {
     amounts->addLayout(totals);
     layout->addWidget(summary);
 
+    budgetManagement_ = new QWidget;
+    auto *actions = new QHBoxLayout(budgetManagement_);
+    actions->setContentsMargins(0, 0, 0, 0);
+    editBudgetAction_ = makeButton(QStringLiteral("Edit budget"));
+    auto *remove = makeButton(QStringLiteral("Delete budget"));
+    remove->setProperty("destructive", true);
+    actions->addWidget(editBudgetAction_);
+    actions->addWidget(remove);
+    connect(editBudgetAction_, &QPushButton::clicked, this, [this] { openBudgetEditor(overviewRow_); });
+    connect(remove, &QPushButton::clicked, this, [this] { controller_.requestDeleteBudget(overviewRow_); });
+    layout->addWidget(budgetManagement_);
+    overviewFeedback_ = makeLabel(QString(), 12);
+    overviewFeedback_->setWordWrap(true);
+    overviewFeedback_->hide();
+    layout->addWidget(overviewFeedback_);
+
     layout->addWidget(makeLabel(QStringLiteral("Transactions"), 17, true));
     budgetOverviewTransactions_ = makeTable({QStringLiteral("Date"), QStringLiteral("Amount")});
     budgetOverviewTransactions_->setObjectName(QStringLiteral("budgetOverviewTransactions"));
@@ -1324,13 +1367,21 @@ QWidget *BudgetView::makeBudgetOverviewPage() {
     return page;
 }
 
-void BudgetView::openBudgetOverview(int row, QPushButton *source) {
+void BudgetView::openBudgetOverview(int row, QPushButton *source, bool fromBudgets) {
     const auto budget = controller_.budgetDetails(row);
     if (!budget) return;
 
+    overviewRow_ = row;
+    budgetManagement_->setVisible(fromBudgets);
+    budgetOverviewBack_->setText(fromBudgets ? QStringLiteral("← Budgets") : QStringLiteral("← Home"));
+    budgetOverviewBack_->setAccessibleName(fromBudgets ? QStringLiteral("Back to Budgets")
+                                                 : QStringLiteral("Back to Home"));
+    setInlineMessage(overviewFeedback_, {}, false);
     budgetOverviewSource_ = source;
     budgetOverviewTitle_->setText(budget->category);
-    budgetOverviewPeriod_->setText(budget->period);
+    budgetOverviewPeriod_->setText(fromBudgets ? QStringLiteral("%1 · %2 planned per day")
+                                               .arg(budget->period, budget->plannedPerDay)
+                                         : budget->period);
     budgetOverviewAmount_->setText(budget->totalBudget);
     budgetOverviewSpent_->setText(QStringLiteral("%1 spent").arg(budget->totalSpent));
     budgetOverviewBalance_->setText(budget->balance);
@@ -1339,7 +1390,7 @@ void BudgetView::openBudgetOverview(int row, QPushButton *source) {
     budgetOverviewBalance_->style()->polish(budgetOverviewBalance_);
     fillDatedExpenses(budgetOverviewTransactions_, budget->expenses);
     budgetOverviewEmpty_->setVisible(budget->expenses.isEmpty());
-    pages_->showPage(budgetOverviewPage_);
+    pages_->showPage(budgetOverviewPage_, fromBudgets ? kBudgetEntranceDuration : kNavigationFadeDuration);
     budgetOverviewTransactions_->scrollToTop();
     budgetOverviewBack_->setFocus();
 }
@@ -1348,6 +1399,7 @@ void BudgetView::closeBudgetOverview() {
     pages_->showPage(mainPage_);
     if (budgetOverviewSource_) budgetOverviewSource_->setFocus();
     budgetOverviewSource_.clear();
+    overviewRow_ = -1;
 }
 
 QWidget *BudgetView::makeActiveBudgetRow(const ActiveBudgetRow &budget) {
@@ -1367,7 +1419,7 @@ QWidget *BudgetView::makeActiveBudgetRow(const ActiveBudgetRow &budget) {
     category->setIconSize(QSize(16, 16));
     category->setAccessibleName(QStringLiteral("View budget overview for %1").arg(budget.category));
     connect(category, &QPushButton::clicked, this, [this, category, row = budget.shownRow] {
-        openBudgetOverview(row, category);
+        openBudgetOverview(row, category, false);
     });
     heading->addWidget(category, 0, Qt::AlignLeft);
     heading->addStretch();
@@ -1400,163 +1452,164 @@ QWidget *BudgetView::makeBudgetsPage() {
     scroll->setObjectName(QStringLiteral("budgetsScroll"));
     scroll->setFrameShape(QFrame::NoFrame);
     scroll->setWidgetResizable(true);
+    // Fade only the visible list. Cards stay clickable and keep their scroll position.
+    auto *opacity = new QGraphicsOpacityEffect(scroll);
+    opacity->setEnabled(false);
+    scroll->viewport()->setGraphicsEffect(opacity);
+    auto *entrance = new QPropertyAnimation(opacity, "opacity", scroll);
+    entrance->setDuration(kBudgetEntranceDuration);
+    entrance->setStartValue(0.15);
+    entrance->setEndValue(1.0);
+    entrance->setEasingCurve(QEasingCurve::OutQuad);
+    connect(entrance, &QAbstractAnimation::stateChanged, opacity,
+            [opacity](QAbstractAnimation::State state) {
+                opacity->setEnabled(state == QAbstractAnimation::Running);
+            });
+    connect(tabs_, &QTabWidget::currentChanged, scroll, [this, scroll, entrance](int tab) {
+        entrance->stop();
+        if (tabs_->widget(tab) == scroll && scroll->isVisible() &&
+            navigationSettings().value(kAnimateTabChanges, true).toBool() &&
+            allowsNavigationAnimation(*scroll))
+            entrance->start();
+    });
     auto *page = new QWidget;
     page->setObjectName(QStringLiteral("budgetsPage"));
     auto *layout = makePageLayout(page);
     layout->setSizeConstraint(QLayout::SetMinimumSize);
+    layout->setSpacing(12);
+    budgetCards_ = new QVBoxLayout;
+    budgetCards_->setSpacing(12);
+    layout->addLayout(budgetCards_);
+    budgetsEmpty_ = new QWidget;
+    budgetsEmpty_->setProperty("pageCard", true);
+    auto *empty = new QVBoxLayout(budgetsEmpty_);
+    empty->setContentsMargins(20, 20, 20, 20);
+    empty->addWidget(makeLabel(QStringLiteral("No budgets yet"), 17, true));
+    auto *hint = makeLabel(QStringLiteral("Choose Add budget to set a spending limit."), 12, false, true);
+    hint->setWordWrap(true);
+    empty->addWidget(hint);
+    layout->addWidget(budgetsEmpty_);
+    layout->addStretch();
+    scroll->setWidget(page);
+    return scroll;
+}
+
+QPushButton *BudgetView::makeBudgetCard(const BudgetRow &budget, int row, bool showPeriod) {
+    auto *card = new BudgetCard;
+    card->setObjectName(QStringLiteral("budgetCard"));
+    card->setFocusPolicy(Qt::StrongFocus);
+    card->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
+    card->setCursor(Qt::PointingHandCursor);
+    card->setAccessibleName(budget.category);
+    const QString spending = QStringLiteral("%1 of %2 spent").arg(budget.spent, budget.total);
+    card->setAccessibleDescription(QStringLiteral("%1. %2. %3. Open budget details.")
+                                       .arg(budget.balance, spending, budget.period));
+    auto *content = new QVBoxLayout(card);
+    content->setContentsMargins(17, 13, 17, 14);
+    content->setSpacing(7);
+    auto *heading = new QHBoxLayout;
+    heading->setSpacing(9);
+    auto *glyph = new CategoryGlyph;
+    glyph->setIcon(category_->itemIcon(category_->findText(budget.category)));
+    heading->addWidget(glyph);
+    auto *title = makeLabel(budget.category, 15, true);
+    title->setTextFormat(Qt::PlainText);
+    title->setWordWrap(true);
+    heading->addWidget(title, 1);
+    heading->addWidget(makeLabel(QStringLiteral("›"), 20, false, true));
+    content->addLayout(heading);
+    if (showPeriod) content->addWidget(makeLabel(budget.period, 11, false, true));
+    auto *balance = makeLabel(budget.balance, 24, true);
+    balance->setWordWrap(true);
+    balance->setProperty("negative", budget.overBudget);
+    balance->setProperty("warning", budget.nearLimit);
+    content->addWidget(balance);
+    auto *progress = makeSpendingProgress(QStringLiteral("%1 budget used").arg(budget.category), 7);
+    progress->setValue(budget.spendingPercent);
+    progress->setProperty("negative", budget.overBudget);
+    progress->setProperty("warning", budget.nearLimit);
+    content->addWidget(progress);
+    auto *caption = makeLabel(spending, 12, false, true);
+    caption->setWordWrap(true);
+    content->addWidget(caption);
+    for (auto *child : card->findChildren<QWidget *>())
+        child->setAttribute(Qt::WA_TransparentForMouseEvents);
+    connect(card, &QPushButton::clicked, this, [this, card, row] { openBudgetOverview(row, card, true); });
+    return card;
+}
+
+QWidget *BudgetView::makeBudgetEditor() {
+    auto *page = new QWidget;
+    page->setObjectName(QStringLiteral("budgetEditor"));
+    auto *layout = makePageLayout(page);
+    auto *cancel = makeButton(QStringLiteral("Cancel"));
+    cancel->setProperty("pageBack", true);
+    layout->addWidget(cancel, 0, Qt::AlignLeft);
+    connect(cancel, &QPushButton::clicked, this, &BudgetView::cancelBudgetEditor);
+    auto *escape = new QShortcut(QKeySequence(Qt::Key_Escape), page);
+    escape->setContext(Qt::WidgetWithChildrenShortcut);
+    connect(escape, &QShortcut::activated, this, &BudgetView::cancelBudgetEditor);
+    editorTitle_ = makeLabel(QString(), 23, true);
+    layout->addWidget(editorTitle_);
+    auto *box = new QWidget;
+    box->setProperty("pageCard", true);
+    auto *fields = new QVBoxLayout(box);
+    fields->setContentsMargins(16, 16, 16, 16);
+    fields->setSpacing(12);
+    auto *form = makeForm();
     category_ = makeCategoryPicker();
     budgetAmount_ = new QLineEdit;
     budgetAmount_->setProperty("amountField", true);
     budgetAmount_->setPlaceholderText(QStringLiteral("250.00"));
     startDate_ = makeDateEdit(QDate::currentDate());
     endDate_ = makeDateEdit(QDate::currentDate().addMonths(1));
-
-    auto *budgetBox = new QWidget;
-    budgetBox->setProperty("pageCard", true);
-    auto *budgetLayout = new QVBoxLayout(budgetBox);
-    budgetLayout->setContentsMargins(16, 14, 16, 16);
-    budgetLayout->setSpacing(12);
-    auto *budgetForm = makeForm();
-    addField(budgetForm, QStringLiteral("Category"), category_);
-    addField(budgetForm, QStringLiteral("Amount ($)"), budgetAmount_);
-    addField(budgetForm, QStringLiteral("Start date"), startDate_);
-    addField(budgetForm, QStringLiteral("End date"), endDate_);
-    auto *addBudget = makeButton(QStringLiteral("Add budget"), true);
-    auto *updateBudget = makeButton(QStringLiteral("Update budget"));
-    updateBudget->setToolTip(
-        QStringLiteral("Save the category, amount, and dates above to the selected budget."));
-    updateBudget->setEnabled(false);
-    auto *deleteBudget = makeButton(QStringLiteral("Delete budget"));
-    deleteBudget->setProperty("destructive", true);
-    deleteBudget->setEnabled(false);
-    connect(addBudget, &QPushButton::clicked, this, [this] { saveBudget(); });
-    connect(updateBudget, &QPushButton::clicked, this, [this] { updateSelectedBudget(); });
-    connect(deleteBudget, &QPushButton::clicked, this, [this] {
-        controller_.requestDeleteBudget(selectedRow(budgetsTable_));
-    });
-    budgetLayout->addLayout(budgetForm);
-    budgetLayout->addWidget(addBudget);
-    auto *editActions = new QHBoxLayout;
-    editActions->setSpacing(8);
-    editActions->addWidget(updateBudget);
-    editActions->addWidget(deleteBudget);
-    budgetLayout->addLayout(editActions);
-    budgetBox->setMaximumWidth(520);
-    budgetBox->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
-    layout->addWidget(budgetBox);
-
-    auto *heading = new QHBoxLayout;
-    heading->addWidget(makeLabel(QStringLiteral("Saved budgets"), 17, true));
-    heading->addStretch();
-    auto *budgetHint = makeLabel(QStringLiteral("Double-click a budget to see its expenses"), 11, false, true);
-    budgetHint->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-    budgetHint->setWordWrap(true);
-    heading->addWidget(budgetHint);
-    layout->addLayout(heading);
-    budgetsTable_ = makeTable({QStringLiteral("Category"), QStringLiteral("Total"),
-                               QStringLiteral("Spent"), QStringLiteral("Left"),
-                               QStringLiteral("Period"), QStringLiteral("Planned per day")});
-    budgetsTable_->setAccessibleName(QStringLiteral("Budgets"));
-    // Size money columns to their text so four columns fit the narrowest window.
-    budgetsTable_->horizontalHeader()->setMinimumSectionSize(0);
-    budgetsTable_->viewport()->installEventFilter(this);
-    alignColumns(budgetsTable_, {1, 2, 3, 5});
-    for (int col : {0, 1, 2, 3, 5})
-        budgetsTable_->horizontalHeader()->setSectionResizeMode(col, QHeaderView::ResizeToContents);
-    budgetsEmpty_ = makeEmptyState(budgetsTable_, QStringLiteral("No budgets yet"),
-                                   QStringLiteral("Add your first budget above."));
-    layout->addWidget(budgetsTable_, 1);
-    layout->addWidget(makeBudgetDetailsPanel(), 2);
-
-    connect(budgetsTable_, &QTableWidget::cellDoubleClicked, this,
-            [this](int row, int) { toggleBudgetDetails(row); });
-    auto *showDetails = new QShortcut(budgetsTable_);
-    showDetails->setKeys({QKeySequence(Qt::Key_Return), QKeySequence(Qt::Key_Enter)});
-    showDetails->setContext(Qt::WidgetShortcut);
-    connect(showDetails, &QShortcut::activated, this,
-            [this] { toggleBudgetDetails(selectedRow(budgetsTable_)); });
-
-    connect(budgetsTable_, &QTableWidget::itemSelectionChanged, this,
-            [this, updateBudget, deleteBudget] {
-                const int row = selectedRow(budgetsTable_);
-                updateBudget->setEnabled(row >= 0);
-                deleteBudget->setEnabled(row >= 0);
-                // Start editing from the budget's saved values, not whatever was typed last.
-                if (const auto form = controller_.budgetForm(row)) {
-                    category_->setCurrentText(form->category);
-                    budgetAmount_->setText(form->amount);
-                    startDate_->setDate(form->startDate);
-                    endDate_->setDate(form->endDate);
-                }
-            });
-    scroll->setWidget(page);
-    return scroll;
+    addField(form, QStringLiteral("Category"), category_);
+    addField(form, QStringLiteral("Amount ($)"), budgetAmount_);
+    addField(form, QStringLiteral("Start date"), startDate_);
+    addField(form, QStringLiteral("End date"), endDate_);
+    fields->addLayout(form);
+    editorFeedback_ = makeLabel(QString(), 12);
+    editorFeedback_->setWordWrap(true);
+    fields->addWidget(editorFeedback_);
+    saveBudgetAction_ = makeButton(QString(), true);
+    fields->addWidget(saveBudgetAction_);
+    connect(saveBudgetAction_, &QPushButton::clicked, this, &BudgetView::saveBudget);
+    layout->addWidget(box);
+    layout->addStretch();
+    return page;
 }
 
-QWidget *BudgetView::makeBudgetDetailsPanel() {
-    budgetDetailsPanel_ = new QGroupBox;
-    auto *layout = new QVBoxLayout(budgetDetailsPanel_);
-    layout->setContentsMargins(14, 22, 14, 14);
-
-    auto *header = new QHBoxLayout;
-    auto *summary = new QVBoxLayout;
-    budgetDetailsPeriod_ = makeLabel(QString(), 11, false, true);
-    budgetDetailsPeriod_->setWordWrap(true);  // the period and planned amount can outgrow a narrow window
-    budgetDetailsTotal_ = makeLabel(QString(), 12, true);
-    summary->addWidget(budgetDetailsPeriod_);
-    budgetDetailsTotal_->setWordWrap(true);
-    summary->addWidget(budgetDetailsTotal_);
-    header->addLayout(summary, 1);
-    auto *hideDetails = makeButton(QStringLiteral("Hide expenses"));
-    connect(hideDetails, &QPushButton::clicked, this, [this] {
-        hideBudgetDetails();
-        budgetsTable_->setFocus();
-    });
-    header->addWidget(hideDetails);
-    layout->addLayout(header);
-
-    budgetDetailsTable_ = makeTable({QStringLiteral("Date"), QStringLiteral("Amount")});
-    budgetDetailsTable_->setAccessibleName(QStringLiteral("Expenses for this budget"));
-    budgetDetailsTable_->setAccessibleDescription(QStringLiteral("Newest first."));
-    alignColumns(budgetDetailsTable_, {1});
-    budgetDetailsEmpty_ = makeEmptyState(budgetDetailsTable_, QStringLiteral("No matching expenses"),
-                                         QStringLiteral("Expenses must match this category and date range."));
-    layout->addWidget(budgetDetailsTable_, 1);
-    budgetDetailsPanel_->hide();
-    return budgetDetailsPanel_;
+void BudgetView::openBudgetEditor(int row) {
+    const auto form = controller_.budgetForm(row);
+    if (row >= 0 && !form) return;
+    editingRow_ = row;
+    // Some older files have a category outside the current picker.
+    const int previous = category_->findData(true);
+    if (previous >= 0) category_->removeItem(previous);
+    if (form && category_->findText(form->category) < 0)
+        category_->addItem(form->category, true);
+    category_->setCurrentIndex(form ? category_->findText(form->category) : 0);
+    budgetAmount_->setText(form ? form->amount : QString());
+    const QDate today = QDate::currentDate();
+    startDate_->setDate(form ? form->startDate : today);
+    endDate_->setDate(form ? form->endDate : today.addMonths(1));
+    editorTitle_->setText(form ? QStringLiteral("Edit budget") : QStringLiteral("Add budget"));
+    saveBudgetAction_->setText(form ? QStringLiteral("Save changes") : QStringLiteral("Add budget"));
+    setInlineMessage(editorFeedback_, {}, false);
+    pages_->showPage(budgetEditorPage_);
+    budgetAmount_->setFocus();
+    budgetAmount_->selectAll();
 }
 
-void BudgetView::toggleBudgetDetails(int row) {
-    if (row < 0) return;
-    if (row == expandedBudgetRow_) {
-        hideBudgetDetails();
-        return;
+void BudgetView::cancelBudgetEditor() {
+    if (editingRow_ >= 0) {
+        pages_->showPage(budgetOverviewPage_);
+        editBudgetAction_->setFocus();
+    } else {
+        pages_->showPage(mainPage_);
+        newBudgetAction_->setFocus();
     }
-
-    const auto details = controller_.budgetDetails(row);
-    if (!details) return;
-    expandedBudgetRow_ = row;
-    budgetDetailsPanel_->setTitle(QStringLiteral("Expenses for %1").arg(details->category));
-    budgetDetailsPeriod_->setText(
-        QStringLiteral("%1 · Planned %2 per day").arg(details->period, details->plannedPerDay));
-    budgetDetailsTotal_->setText(
-        QStringLiteral("%1 · %2").arg(details->spending, details->balance));
-    budgetDetailsTotal_->setProperty("negative", details->overBudget);
-    budgetDetailsTotal_->style()->unpolish(budgetDetailsTotal_);
-    budgetDetailsTotal_->style()->polish(budgetDetailsTotal_);
-    fillDatedExpenses(budgetDetailsTable_, details->expenses);
-    budgetDetailsTable_->selectionModel()->clear();
-    budgetDetailsTable_->scrollToTop();
-    budgetDetailsEmpty_->setVisible(details->expenses.isEmpty());
-    budgetDetailsPanel_->show();
-    // Keep the expanded row visible when the details panel reduces the table height.
-    budgetDetailsPanel_->parentWidget()->layout()->activate();
-    budgetsTable_->scrollToItem(budgetsTable_->item(row, 0));
-}
-
-void BudgetView::hideBudgetDetails() {
-    expandedBudgetRow_ = -1;
-    budgetDetailsPanel_->hide();
+    editingRow_ = -1;
 }
 
 QWidget *BudgetView::makeExpenseForm() {
@@ -1746,6 +1799,20 @@ void BudgetView::applyAppearance() {
             background: @card; border: 1px solid @grid; border-radius: @sheetRadius;
         }
         QWidget#expenseSheetForm { background: @card; }
+        QPushButton#budgetCard {
+            background: @card; border: 1px solid @grid; border-radius: 15px; padding: 0;
+        }
+        QPushButton#budgetCard:hover { border-color: @scrollThumb; }
+        QPushButton#budgetCard:focus { border: 2px solid @link; }
+        QPushButton#budgetCard:pressed { background: @fill; }
+        QPushButton#budgetCard QFrame#categoryGlyph { background: transparent; }
+        QPushButton#budgetCard QProgressBar { border-radius: 3px; }
+        QPushButton#newBudgetAction {
+            color: @link; background: transparent; border: 1px solid transparent;
+            font-weight: 600; padding: 0 6px;
+        }
+        QPushButton#newBudgetAction:hover { text-decoration: underline; }
+        QPushButton#newBudgetAction:focus { border-color: @link; }
         QWidget[pageCard="true"] { background: @card; border-radius: 16px; }
         QWidget#balanceCard, QWidget#budgetOverviewSummary { background: @hero; border-radius: 18px; }
         QWidget#balanceCard QLabel, QWidget#budgetOverviewSummary QLabel { color: #ffffff; }
@@ -1787,8 +1854,6 @@ void BudgetView::applyAppearance() {
         QToolButton#quickExpenseButton:hover { background: @hover; }
         QToolButton#quickExpenseButton:focus { border-color: @onAccent; }
         QToolButton#quickExpenseButton:pressed { background: @pressed; }
-        QGroupBox { background: @card; border: none; border-radius: 14px; margin-top: 8px; }
-        QGroupBox::title { subcontrol-origin: margin; left: 12px; padding: 0 4px; }
         QLineEdit[amountField="true"], QComboBox, QDateEdit {
             background: @fill; color: palette(text);
             border: 1px solid @fill; border-radius: 9px; padding: 0 10px;
@@ -1916,42 +1981,13 @@ void BudgetView::updateResponsiveLayout(int width) {
     homeColumns_->setStretch(1, compact ? 0 : 5);
 }
 
-bool BudgetView::eventFilter(QObject *watched, QEvent *event) {
-    if (watched == budgetsTable_->viewport() && event->type() == QEvent::Resize)
-        fitBudgetColumns();
-    return QWidget::eventFilter(watched, event);
-}
-
-void BudgetView::fitBudgetColumns() {
-    // When all six columns are wider than the table, drop the two the details panel also
-    // shows and let the category take the spare width, instead of squeezing or scrolling.
-    QHeaderView *header = budgetsTable_->horizontalHeader();
-    // QTableView hides this hint; the QAbstractItemView one is public and the same function.
-    const QAbstractItemView *view = budgetsTable_;
-    int needed = 0;
-    for (int col = 0; col < budgetsTable_->columnCount(); ++col) {
-        // A hidden section's hint is 0, so keep the one from when it was last shown.
-        if (!budgetsTable_->isColumnHidden(col))
-            budgetHeaderHints_[col] = header->sectionSizeHint(col);
-        needed += qMax(view->sizeHintForColumn(col), budgetHeaderHints_[col]);
-    }
-    const bool narrow = needed > budgetsTable_->viewport()->width();
-    budgetsTable_->setColumnHidden(kPeriodColumn, narrow);
-    budgetsTable_->setColumnHidden(kPlannedPerDayColumn, narrow);
-    header->setSectionResizeMode(0, narrow ? QHeaderView::Stretch : QHeaderView::ResizeToContents);
-}
-
 void BudgetView::saveBudget() {
-    if (controller_.createBudget(category_->currentText(), budgetAmount_->text(),
-                                 startDate_->date(), endDate_->date()))
-        budgetAmount_->clear();
-}
-
-void BudgetView::updateSelectedBudget() {
-    // Not currentRow(): see selectedRow.
-    if (controller_.updateBudget(selectedRow(budgetsTable_), category_->currentText(),
-                                 budgetAmount_->text(), startDate_->date(), endDate_->date()))
-        budgetAmount_->clear();
+    if (editingRow_ < 0)
+        controller_.createBudget(category_->currentText(), budgetAmount_->text(),
+                                 startDate_->date(), endDate_->date());
+    else
+        controller_.updateBudget(editingRow_, category_->currentText(), budgetAmount_->text(),
+                                 startDate_->date(), endDate_->date());
 }
 
 void BudgetView::saveExpense() {
@@ -2021,18 +2057,26 @@ void BudgetView::showHome(const BudgetScreen &screen) {
 }
 
 void BudgetView::showScreen(const BudgetScreen &screen) {
-    // A refresh can change the budget at a row index.
-    hideBudgetDetails();
-    showHome(screen);
-    budgetsTable_->setRowCount(screen.budgets.size());
-    for (int row = 0; row < screen.budgets.size(); ++row) {
-        const BudgetRow &budget = screen.budgets.at(row);
-        fillRow(budgetsTable_, row, {budget.category, budget.total, budget.spent, budget.balance,
-                                     budget.period, budget.perDay});
-        if (budget.overBudget) budgetsTable_->item(row, 3)->setForeground(negativeColor());
-        if (budget.nearLimit) budgetsTable_->item(row, 3)->setForeground(warningColor());
+    // Edits and deletes can change which budget a row index refers to.
+    if (pages_->currentWidget() == budgetOverviewPage_ || pages_->currentWidget() == budgetEditorPage_) {
+        pages_->showPage(mainPage_);
+        if (newBudgetAction_->isVisible()) newBudgetAction_->setFocus();
     }
-    fitBudgetColumns();
+    overviewRow_ = -1;
+    editingRow_ = -1;
+    budgetOverviewSource_.clear();
+    showHome(screen);
+    while (auto *item = budgetCards_->takeAt(0)) {
+        delete item->widget();
+        delete item;
+    }
+    QHash<QString, int> categoryCounts;
+    for (const auto &budget : screen.budgets) ++categoryCounts[budget.category.toCaseFolded()];
+    for (int row = 0; row < screen.budgets.size(); ++row) {
+        const auto &budget = screen.budgets.at(row);
+        const bool repeatedCategory = categoryCounts.value(budget.category.toCaseFolded()) > 1;
+        budgetCards_->addWidget(makeBudgetCard(budget, row, repeatedCategory));
+    }
     expensesTable_->setRowCount(screen.expenses.size());
     QFont amountFont = expensesTable_->font();
     amountFont.setBold(true);
@@ -2052,20 +2096,20 @@ void BudgetView::showScreen(const BudgetScreen &screen) {
     // Rows may have moved or gone, so a delete must not act on a stale highlight. This runs after
     // the refill because shrinking a table makes Qt re-select a row near the current one; clear()
     // drops that current index too, and the selection signals reset the delete actions.
-    budgetsTable_->selectionModel()->clear();
     expensesTable_->selectionModel()->clear();
     budgetsEmpty_->setVisible(screen.budgets.isEmpty());
     expensesEmpty_->setVisible(screen.expenses.isEmpty());
-    budgetsTable_->setAccessibleDescription(screen.budgets.isEmpty()
-        ? QStringLiteral("No budgets yet. Add your first budget above.")
-        : QStringLiteral("Double-click a budget or press Return to see its expenses."));
     expensesTable_->setAccessibleDescription(screen.expenses.isEmpty()
         ? QStringLiteral("No expenses yet. Use the entry form to log one.")
         : QStringLiteral("Newest first. Select an expense to delete it."));
 }
 
 void BudgetView::showMessage(const QString &text, bool isError) {
-    if (expenseSheet_->acceptsInput()) {
+    if (pages_->currentWidget() == budgetEditorPage_) {
+        setInlineMessage(editorFeedback_, text, isError);
+    } else if (pages_->currentWidget() == budgetOverviewPage_) {
+        setInlineMessage(overviewFeedback_, text, isError);
+    } else if (expenseSheet_->acceptsInput()) {
         setInlineMessage(expenseFeedback_, text, isError);
         expenseSheet_->positionPanel();
     } else {
@@ -2095,8 +2139,7 @@ void BudgetView::showBudgetConflict(const QString &message) {
     // Closing the box without a button counts as Cancel.
     const QAbstractButton *clicked = box.clickedButton();
     if (clicked == update) {
-        if (controller_.resolveBudgetConflict(ConflictChoice::UpdateExisting))
-            budgetAmount_->clear();
+        controller_.resolveBudgetConflict(ConflictChoice::UpdateExisting);
     } else if (clicked == another) {
         controller_.resolveBudgetConflict(ConflictChoice::ChooseAnotherCategory);
         category_->setFocus();
