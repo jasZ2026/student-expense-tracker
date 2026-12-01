@@ -1,6 +1,7 @@
 #include "BudgetView.h"
 
 #include <QApplication>
+#include <QBitmap>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDateEdit>
@@ -38,6 +39,7 @@
 #include <QStyleHints>
 #include <QStyledItemDelegate>
 #include <QStyleOptionTab>
+#include <QStyleOptionToolButton>
 #include <QTabBar>
 #include <QTabWidget>
 #include <QTableWidget>
@@ -169,6 +171,40 @@ public:
     }
 };
 
+class CircularToolButton : public QToolButton {
+public:
+    using QToolButton::QToolButton;
+
+protected:
+    void paintEvent(QPaintEvent *) override {
+        QStyleOptionToolButton chrome;
+        initStyleOption(&chrome);
+        chrome.icon = QIcon();
+        chrome.text.clear();
+        QPainter painter(this);
+        style()->drawComplexControl(QStyle::CC_ToolButton, &chrome, &painter, this);
+
+        // Align the visible symbol to the circle, independent of font baselines
+        // and the transparent padding in a platform icon.
+        const QPointF center = QRectF(rect()).center();
+        if (!icon().isNull()) {
+            const QPixmap glyph = icon().pixmap(iconSize(), devicePixelRatioF(),
+                                                isEnabled() ? QIcon::Normal : QIcon::Disabled);
+            const QRect ink = QRegion(glyph.mask()).boundingRect();
+            const QRectF bounds(ink.isEmpty() ? glyph.rect() : ink);
+            painter.drawPixmap(center - bounds.center() / glyph.devicePixelRatio(), glyph);
+            return;
+        }
+
+        QPainterPath glyph;
+        glyph.setFillRule(Qt::WindingFill);
+        glyph.addText(QPointF(), font(), text());
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.translate(center - glyph.boundingRect().center());
+        painter.fillPath(glyph, palette().brush(QPalette::ButtonText));
+    }
+};
+
 class NavigationTabBar : public QTabBar {
 public:
     NavigationTabBar() {
@@ -196,7 +232,7 @@ public:
 
     QToolButton *addExpenseButton(int slot) {
         expenseSlot_ = slot;
-        auto *button = new QToolButton(this);
+        auto *button = new CircularToolButton(this);
         button->setObjectName(QStringLiteral("quickExpenseButton"));
         button->setText(QStringLiteral("+"));
         button->setToolTip(QStringLiteral("Log expense"));
@@ -336,7 +372,7 @@ public:
     }
 
     QToolButton *makeSettingsButton(BudgetController &controller) {
-        auto *gear = new QToolButton;
+        auto *gear = new CircularToolButton;
         gear->setObjectName(QStringLiteral("settingsGear"));
         const QIcon gearIcon = QIcon::fromTheme(QStringLiteral("gearshape"));
         if (gearIcon.isNull()) {
