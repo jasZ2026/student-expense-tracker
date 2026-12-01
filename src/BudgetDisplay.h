@@ -77,6 +77,35 @@ struct WeeklySpending {
     bool hasSpending = false;
 };
 
+struct AnalyticsCategoryRow {
+    QString category;
+    QString total;
+    int barValue = 0;  // share of the month's spending, on a 0–1000 scale
+    bool unassigned = false;
+};
+
+struct AnalyticsMonthRow {
+    QString key;  // stable across refreshes, e.g. "2026-11"
+    QString label;
+    QString period;
+    QString total;
+    QString comparison;
+    qsizetype expenseCount = 0;
+    int barValue = 0;  // relative to the largest of the six months
+    QVector<AnalyticsCategoryRow> categories;
+};
+
+struct AnalyticsBudgetRow {
+    QString category, period, spent, budget, remaining, spentToday, dailyAllowance, detail;
+    int barValue = 0;  // -1 when legacy overlapping budgets make attribution ambiguous
+};
+
+struct AnalyticsScreen {
+    QVector<AnalyticsMonthRow> months;  // oldest first
+    QVector<AnalyticsBudgetRow> budgets;  // budget periods that include today
+    QString asOf;
+};
+
 struct BudgetScreen {
     QString totalBudget;
     QString totalSpending;
@@ -87,6 +116,7 @@ struct BudgetScreen {
     QVector<ActiveBudgetRow> activeBudgets;  // soonest end date first
     QString dailyAllowance;  // the active budgets' allowances added up; empty when none
     WeeklySpending weeklySpending;
+    AnalyticsScreen analytics;
 };
 
 // The user's answer to a duplicate-budget question.
@@ -100,6 +130,8 @@ class BudgetDisplay {
 public:
     virtual ~BudgetDisplay() = default;
     virtual void showScreen(const BudgetScreen &screen) = 0;
+    // A new date changes analytics and active budgets while the saved rows stay in place.
+    virtual void showDateChange(const BudgetScreen &screen) { showScreen(screen); }
     virtual void showMessage(const QString &text, bool isError) = 0;
     // Asks how to handle a budget that clashes with an existing one. The answer comes back
     // later through BudgetController::resolveBudgetConflict.

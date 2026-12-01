@@ -3,6 +3,7 @@
 #include "BudgetModel.h"
 #include "BudgetStore.h"
 #include "DecimalCents.h"
+#include "SpendingAnalytics.h"
 
 #include <QFileInfo>
 #include <QLocale>
@@ -98,6 +99,130 @@ WeeklySpending summarizeWeeklySpending(const QVector<Expense> &expenses, const Q
     return chart;
 }
 
+QString monthPeriod(const QDate &start, const QDate &end) {
+    if (start == end) return formatDate(start);
+    return start.toString(QStringLiteral("MMM d")) + QStringLiteral("–") +
+           end.toString(QStringLiteral("d, yyyy"));
+}
+
+// Three decimal division digits are enough for a 1000-step bar. Even two amounts
+// smaller than a double can represent keep their relative sizes on the chart.
+int barValue(const DecimalCents &amount, const DecimalCents &maximum) {
+    if (amount == 0) return 0;
+    if (amount >= maximum) return 1000;  // includes spending against a zero budget
+    DecimalCents remainder = amount;
+    int value = 0;
+    for (int place = 0; place < 3; ++place) {
+        remainder = DecimalCents::fromDecimal(remainder.toString() + QStringLiteral("e1")).value();
+        value *= 10;
+        while (remainder >= maximum) {
+            remainder = remainder - maximum;
+            ++value;
+        }
+    }
+    return std::max(1, value);  // a positive amount still gets a visible mark
+}
+
+QString monthComparison(const SpendingMonth &month) {
+    const QString prior = monthPeriod(month.comparisonStart, month.comparisonEnd);
+    if (month.comparisonCount == 0)
+        return QStringLiteral("No expenses recorded for %1 to compare.").arg(prior);
+    const DecimalCents difference = month.total - month.comparisonTotal;
+    const QString baseline = QStringLiteral("%1 (%2)").arg(prior, formatMoney(month.comparisonTotal));
+    if (difference == 0)
+        return QStringLiteral("Same spending as %1.").arg(baseline);
+    return difference.isNegative()
+        ? QStringLiteral("%1 less than %2.").arg(formatMoney(DecimalCents() - difference), baseline)
+        : QStringLiteral("%1 more than %2.").arg(formatMoney(difference), baseline);
+}
+
+QVector<AnalyticsMonthRow> monthlyRows(const QVector<SpendingMonth> &months) {
+    DecimalCents peak;
+    for (const SpendingMonth &month : months) peak = std::max(peak, month.total);
+    QVector<AnalyticsMonthRow> rows;
+    for (const SpendingMonth &month : months) {
+        AnalyticsMonthRow row;
+        row.key = month.start.toString(QStringLiteral("yyyy-MM"));
+        row.label = month.start.toString(QStringLiteral("MMM yyyy"));
+        row.period = monthPeriod(month.start, month.end);
+        row.total = formatMoney(month.total);
+        row.comparison = monthComparison(month);
+        row.expenseCount = month.expenseCount;
+        row.barValue = barValue(month.total, peak);
+        for (const CategorySpending &category : month.categories) {
+            const bool unassigned = category.category.isEmpty();
+            const QString name = unassigned ? QStringLiteral("Uncategorized") : category.category;
+            row.categories.append({name, formatMoney(category.total),
+                                   barValue(category.total, month.total), unassigned});
+        }
+        rows.append(std::move(row));
+    }
+    return rows;
+}
+
+// Long division using bounded additions, so even a large day count cannot overflow.
+int divideDigit(quint64 &remainder, int digit, quint64 divisor) {
+    const quint64 previous = remainder;
+    remainder = 0;
+    int quotient = 0;
+    for (int i = 0; i < 10; ++i) {
+        if (remainder >= divisor - previous) {
+            remainder -= divisor - previous;
+            ++quotient;
+        } else {
+            remainder += previous;
+        }
+    }
+    for (int i = 0; i < digit; ++i) {
+        if (remainder == divisor - 1) {
+            remainder = 0;
+            ++quotient;
+        } else {
+            ++remainder;
+        }
+    }
+    return quotient;
+}
+
+QString formatDailyAverage(const DecimalCents &remaining, qint64 days) {
+    const QString dollars = remaining.toDollarsString();
+    const qsizetype point = dollars.indexOf(QLatin1Char('.'));
+    const QString whole = point < 0 ? dollars : dollars.left(point);
+    const QString fraction = point < 0 ? QString() : dollars.mid(point + 1);
+    const quint64 divisor = static_cast<quint64>(days);
+    quint64 remainder = 0;
+    QString quotient;
+    QString decimal;
+    for (QChar digit : whole)
+        quotient += QChar('0' + divideDigit(remainder, digit.digitValue(), divisor));
+    for (QChar digit : fraction)
+        decimal += QChar('0' + divideDigit(remainder, digit.digitValue(), divisor));
+    while (quotient.size() > 1 && quotient.startsWith(QLatin1Char('0'))) quotient.remove(0, 1);
+
+    // A reduced denominator with only factors 2 and 5 has a terminating decimal.
+    quint64 reduced = divisor / std::gcd(divisor, remainder);
+    while (reduced % 2 == 0) reduced /= 2;
+    while (reduced % 5 == 0) reduced /= 5;
+    const bool approximate = reduced != 1;
+    if (approximate) {
+        while (decimal.size() < 2)
+            decimal += QChar('0' + divideDigit(remainder, 0, divisor));
+        // Only the guidance display is shortened; its exact ratio is in the tooltip.
+        decimal = decimal.left(2);
+        if (quotient == QStringLiteral("0") && decimal == QStringLiteral("00"))
+            return QStringLiteral("< $0.01/day");
+    } else {
+        while (remainder != 0)
+            decimal += QChar('0' + divideDigit(remainder, 0, divisor));
+        while (decimal.size() > 2 && decimal.endsWith(QLatin1Char('0'))) decimal.chop(1);
+        decimal = decimal.leftJustified(2, QLatin1Char('0'));
+    }
+    for (qsizetype i = quotient.size() - 3; i > 0; i -= 3)
+        quotient.insert(i, QLatin1Char(','));
+    return (approximate ? QStringLiteral("\u2248 $") : QStringLiteral("$")) + quotient +
+           QLatin1Char('.') + decimal + QStringLiteral("/day");
+}
+
 QString formatPeriod(const Budget &budget) {
     return formatDate(budget.startDate) + QStringLiteral(" to ") + formatDate(budget.endDate);
 }
@@ -106,6 +231,39 @@ ExpenseRow formatExpense(const Expense &expense) {
     return {formatDate(expense.date), formatMoney(expense.amountCents),
             expense.category.isEmpty() ? QStringLiteral("Uncategorized") : expense.category,
             expense.tags};
+}
+
+AnalyticsBudgetRow analyticsBudgetRow(const Budget &budget, const DailySpendingAllowance &allowance,
+                                      const DecimalCents &spentToday) {
+    const DecimalCents allocation(budget.amountCents);
+    AnalyticsBudgetRow row;
+    row.category = budget.category;
+    row.period = formatPeriod(budget);
+    row.budget = formatMoney(allocation);
+    if (allowance.status == DailySpendingAllowance::Status::Ambiguous) {
+        row.spent = row.remaining = row.spentToday = QStringLiteral("—");
+        row.barValue = -1;
+        row.dailyAllowance = QStringLiteral("Overlapping budgets");
+        row.detail = QStringLiteral("Another budget for this category overlaps this period. "
+                                    "An expense cannot be assigned to a single budget.");
+        return row;
+    }
+    const DecimalCents spent = allocation - allowance.remainingCents;
+    row.spent = formatMoney(spent);
+    row.remaining = formatMoney(allowance.remainingCents);
+    row.spentToday = formatMoney(spentToday);
+    row.barValue = barValue(spent, allocation);
+    if (allowance.remainingCents.isNegative()) {
+        row.dailyAllowance = QStringLiteral("Over budget");
+        row.detail = QStringLiteral("Over budget by %1.")
+                         .arg(formatMoney(DecimalCents() - allowance.remainingCents));
+    } else {
+        row.dailyAllowance = formatDailyAverage(allowance.remainingCents, allowance.daysLeft);
+        row.detail = QStringLiteral("Exact daily average: %1 ÷ %2 %3, including today and the end date.")
+                         .arg(row.remaining).arg(allowance.daysLeft)
+                         .arg(allowance.daysLeft == 1 ? QStringLiteral("day") : QStringLiteral("days"));
+    }
+    return row;
 }
 
 bool matchesBudget(const Expense &expense, const Budget &budget) {
@@ -186,11 +344,14 @@ qint64 dailyAllowanceCents(const BudgetStanding &standing, const Budget &budget,
 }
 }
 
-BudgetController::BudgetController(BudgetModel &model) : model_(model) {}
+BudgetController::BudgetController(BudgetModel &model, std::function<QDate()> dateProvider)
+    : model_(model), dateProvider_(std::move(dateProvider)) {
+    if (!dateProvider_) dateProvider_ = QDate::currentDate;
+}
 
 void BudgetController::setDisplay(BudgetDisplay *display) {
     display_ = display;
-    if (display_) display_->showScreen(screen());
+    if (display_) showCurrentScreen();
 }
 
 void BudgetController::setStore(BudgetStore *store) { store_ = store; }
@@ -206,7 +367,7 @@ bool BudgetController::loadSaved() {
             display_->showMessage(QStringLiteral("Saved data could not be loaded: ") + error, true);
         return false;
     }
-    if (display_) display_->showScreen(screen());
+    if (display_) showCurrentScreen();
     return true;
 }
 
@@ -254,7 +415,7 @@ bool BudgetController::deleteAllData(QString *error) {
     pending_.reset();
     pendingDelete_.reset();
     if (display_) {
-        display_->showScreen(screen());
+        showCurrentScreen();
         display_->showMessage(QString(), false);
     }
     if (error) error->clear();
@@ -262,6 +423,23 @@ bool BudgetController::deleteAllData(QString *error) {
 }
 
 BudgetScreen BudgetController::screen() const {
+    return screenForDate(dateProvider_());
+}
+
+void BudgetController::showCurrentScreen() {
+    const QDate today = dateProvider_();
+    lastScreenDate_ = today;
+    display_->showScreen(screenForDate(today));
+}
+
+void BudgetController::refreshDailyAllowances() {
+    const QDate today = dateProvider_();
+    if (!display_ || (lastScreenDate_ && *lastScreenDate_ == today)) return;
+    lastScreenDate_ = today;
+    display_->showDateChange(screenForDate(today));
+}
+
+BudgetScreen BudgetController::screenForDate(const QDate &today) const {
     BudgetScreen result;
     const qint64 totalBudget = model_.totalCents();
     const auto &totalSpent = model_.totalSpendingCents();
@@ -272,7 +450,9 @@ BudgetScreen BudgetController::screen() const {
 
     // Per day is display-only and keeps the existing rounded-currency behaviour.
     const QLocale usEnglish(QLocale::English, QLocale::UnitedStates);
-    const QDate today = QDate::currentDate();
+    const SpendingAnalytics analytics = spendingAnalytics(model_.expenses(), today);
+    result.analytics.months = monthlyRows(analytics.months);
+    result.analytics.asOf = formatDate(today);
     result.weeklySpending = summarizeWeeklySpending(model_.expenses(), today, usEnglish);
     const auto budgetOrder = shownBudgetOrder();
     const auto &budgets = model_.budgets();
@@ -292,7 +472,14 @@ BudgetScreen BudgetController::screen() const {
     });
     qint64 totalAllowance = 0;
     for (int row : activeRows) {
-        const Budget &budget = budgets.at(budgetOrder.at(row));
+        const auto index = budgetOrder.at(row);
+        const Budget &budget = budgets.at(index);
+        const auto analyticsAllowance = model_.dailySpendingAllowance(index, today);
+        if (analyticsAllowance) {
+            result.analytics.budgets.append(analyticsBudgetRow(
+                budget, *analyticsAllowance,
+                analytics.spentTodayByCategory.value(budget.category.toCaseFolded())));
+        }
         const BudgetStanding standing = standingOf(budget, model_.expenses());
         const qint64 allowance = dailyAllowanceCents(standing, budget, today);
         totalAllowance += allowance;
@@ -544,7 +731,7 @@ bool BudgetController::commitAndShow(bool succeeded, const QString &error,
     QString saveError;
     const bool saved = !store_ || store_->save(model_, &saveError);
     if (display_) {
-        display_->showScreen(screen());
+        showCurrentScreen();
         if (saved)
             display_->showMessage(successMessage, successIsWarning);
         else

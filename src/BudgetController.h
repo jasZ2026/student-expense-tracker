@@ -7,6 +7,7 @@
 #include <QStringList>
 #include <QVector>
 
+#include <functional>
 #include <optional>
 
 // Forward-declared so the View, which includes this header, cannot reach Model types.
@@ -15,7 +16,8 @@ class BudgetStore;
 
 class BudgetController {
 public:
-    explicit BudgetController(BudgetModel &model);
+    explicit BudgetController(BudgetModel &model,
+                              std::function<QDate()> dateProvider = QDate::currentDate);
     // Non-owning. A non-null display is shown the current screen at once.
     void setDisplay(BudgetDisplay *display);
     // Non-owning and nullable. With a store set, every successful action is saved.
@@ -26,6 +28,8 @@ public:
     // Saves the empty budget before clearing the screen or discarding pending actions.
     bool deleteAllData(QString *error = nullptr);
     BudgetScreen screen() const;
+    // Refresh date-dependent screens only once per day, keeping any pending confirmation.
+    void refreshDailyAllowances();
     // Expenses matching the displayed budget's category and inclusive dates.
     std::optional<BudgetDetails> budgetDetails(int shownRow) const;
     // The displayed budget's values for the editing form, or nothing for a bad row.
@@ -55,6 +59,8 @@ public:
     bool resolveDelete(DeleteChoice choice);
 
 private:
+    BudgetScreen screenForDate(const QDate &today) const;
+    void showCurrentScreen();
     // A successful action shows successMessage, in error style when it carries a warning.
     bool commitAndShow(bool succeeded, const QString &error, const QString &successMessage,
                        bool successIsWarning = false);
@@ -88,6 +94,8 @@ private:
     bool askDelete(const PendingDelete &candidate, const QString &question);
 
     BudgetModel &model_;
+    std::function<QDate()> dateProvider_;
+    std::optional<QDate> lastScreenDate_;
     BudgetDisplay *display_ = nullptr;
     BudgetStore *store_ = nullptr;
     std::optional<PendingBudget> pending_;
