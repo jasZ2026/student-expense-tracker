@@ -4,6 +4,7 @@
 
 #include <QPalette>
 #include <QPointer>
+#include <QStringList>
 #include <QWidget>
 
 #include <array>
@@ -70,6 +71,8 @@ private:
     void updateResponsiveLayout(int width);
     void saveBudget();
     void saveExpense();
+    void addExpenseTag();
+    void refreshExpenseTags();
     void showBudgetConflict(const QString &message);
     void showDeleteConfirmation(const QString &message);
 
@@ -107,6 +110,9 @@ private:
     QComboBox *expenseCategory_;
     QLineEdit *expenseAmount_;
     QDateEdit *expenseDate_;
+    QWidget *expenseTags_;
+    QHBoxLayout *expenseTagsLayout_;
+    QStringList pendingExpenseTags_;
     QLabel *totalBudget_;
     QLabel *totalSpending_;
     QLabel *remaining_;

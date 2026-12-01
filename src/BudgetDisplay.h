@@ -2,6 +2,7 @@
 
 #include <QDate>
 #include <QString>
+#include <QStringList>
 #include <QVector>
 
 #include <array>
@@ -31,6 +32,7 @@ struct ExpenseRow {
     QString date;
     QString amount;
     QString category;  // "Uncategorized" when none was recorded
+    QStringList tags;
 };
 
 struct BudgetDetails {
