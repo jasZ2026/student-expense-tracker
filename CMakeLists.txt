@@ -66,6 +66,10 @@ if(BUILD_TESTING)
     target_link_libraries(test_build PRIVATE budget_controller Qt6::Core Qt6::Sql)
     target_include_directories(test_build PRIVATE tests)
     add_test(NAME test_build COMMAND test_build)
+    add_executable(test_analytics_view tests/gui/test_analytics_view.cpp src/ui.qrc)
+    target_link_libraries(test_analytics_view PRIVATE budget_view)
+    add_test(NAME analytics_view COMMAND test_analytics_view)
+    set_tests_properties(analytics_view PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     add_test(NAME layering
              COMMAND ${CMAKE_COMMAND} -DSOURCE_DIR=${CMAKE_SOURCE_DIR}
                      -P ${CMAKE_SOURCE_DIR}/tests/CheckLayering.cmake)
