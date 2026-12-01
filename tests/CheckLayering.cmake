@@ -35,10 +35,10 @@ set(GUI_PATTERNS
 set(SIGNALS_PATTERN "(^|[^A-Za-z0-9_])(Q_OBJECT|Q_SIGNALS|Q_EMIT|emit|signals)([^A-Za-z0-9_]|$)")
 set(OBJECT_PATTERN "(^|[^A-Za-z0-9_])Q_OBJECT([^A-Za-z0-9_]|$)")
 
-set(MODEL_PROJECT_HEADERS "(^|/)Budget(Controller|View|Display)[.]h$")
+set(MODEL_PROJECT_HEADERS "(^|/)(BudgetController|BudgetView|AnalyticsView|BudgetDisplay)[.]h$")
 set(STORE_HEADER "(^|/)BudgetStore[.]h$")
-set(VIEW_HEADER "(^|/)BudgetView[.]h$")
-set(MODEL_HEADERS "(^|/)(BudgetModel|DecimalCents)[.]h$")
+set(VIEW_HEADER "(^|/)(BudgetView|AnalyticsView)[.]h$")
+set(MODEL_HEADERS "(^|/)(BudgetModel|SpendingAnalytics|DecimalCents)[.]h$")
 
 set(violations 0)
 
@@ -162,10 +162,14 @@ check_file("src/BudgetModel.h" MODEL)
 check_file("src/BudgetModel.cpp" MODEL)
 check_file("src/DecimalCents.h" MODEL)
 check_file("src/DecimalCents.cpp" MODEL)
+check_file("src/SpendingAnalytics.h" MODEL)
+check_file("src/SpendingAnalytics.cpp" MODEL)
 check_file("src/BudgetController.h" CONTROLLER_HEADER)
 check_file("src/BudgetController.cpp" CONTROLLER_SOURCE)
 check_file("src/BudgetView.h" VIEW)
 check_file("src/BudgetView.cpp" VIEW)
+check_file("src/AnalyticsView.h" VIEW)
+check_file("src/AnalyticsView.cpp" VIEW)
 check_file("src/BudgetDisplay.h" DISPLAY)
 check_file("src/BudgetStore.h" STORE)
 # The .cpp is optional here: without it the build fails anyway, and the missing header

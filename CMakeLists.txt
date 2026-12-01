@@ -14,7 +14,7 @@ find_package(Qt6 COMPONENTS Core Widgets Sql REQUIRED)
 
 # Each MVC layer is its own target, so a Model or Controller that touches a
 # Widgets symbol fails to link instead of quietly depending on the GUI.
-add_library(budget_model STATIC src/BudgetModel.cpp src/DecimalCents.cpp)
+add_library(budget_model STATIC src/BudgetModel.cpp src/DecimalCents.cpp src/SpendingAnalytics.cpp)
 target_include_directories(budget_model PUBLIC src)
 target_link_libraries(budget_model PUBLIC Qt6::Core)
 
@@ -25,15 +25,17 @@ target_link_libraries(budget_store PUBLIC budget_model Qt6::Core Qt6::Sql)
 add_library(budget_controller STATIC src/BudgetController.cpp)
 target_link_libraries(budget_controller PUBLIC budget_model budget_store Qt6::Core)
 
-# The GUI application.
-add_executable(app src/main.cpp src/BudgetView.cpp src/ui.qrc)
-target_link_libraries(app PRIVATE budget_controller Qt6::Widgets)
+# The app and interaction tests use the same widgets and platform-specific behavior.
+add_library(budget_view STATIC src/BudgetView.cpp src/AnalyticsView.cpp)
+target_link_libraries(budget_view PUBLIC budget_controller Qt6::Widgets)
+add_executable(app src/main.cpp src/ui.qrc)
+target_link_libraries(app PRIVATE budget_view)
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
     enable_language(OBJCXX)
     find_library(APPKIT_FRAMEWORK AppKit)
-    target_sources(app PRIVATE src/MacAccessibility.mm)
-    target_link_libraries(app PRIVATE "${APPKIT_FRAMEWORK}")
+    target_sources(budget_view PRIVATE src/MacAccessibility.mm)
+    target_link_libraries(budget_view PRIVATE "${APPKIT_FRAMEWORK}")
 
     set(app_name "SCU Student Budget")
     set(app_icon src/assets/app-icon.icns)
@@ -64,6 +66,10 @@ if(BUILD_TESTING)
     target_link_libraries(test_build PRIVATE budget_controller Qt6::Core Qt6::Sql)
     target_include_directories(test_build PRIVATE tests)
     add_test(NAME test_build COMMAND test_build)
+    add_executable(test_analytics_view tests/gui/test_analytics_view.cpp src/ui.qrc)
+    target_link_libraries(test_analytics_view PRIVATE budget_view)
+    add_test(NAME analytics_view COMMAND test_analytics_view)
+    set_tests_properties(analytics_view PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     add_test(NAME layering
              COMMAND ${CMAKE_COMMAND} -DSOURCE_DIR=${CMAKE_SOURCE_DIR}
                      -P ${CMAKE_SOURCE_DIR}/tests/CheckLayering.cmake)

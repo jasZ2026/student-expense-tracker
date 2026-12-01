@@ -1,4 +1,5 @@
 #include "BudgetView.h"
+#include "AnalyticsView.h"
 
 #include "ExpenseTagRules.h"
 
@@ -47,6 +48,7 @@
 #include <QTabBar>
 #include <QTabWidget>
 #include <QTableWidget>
+#include <QTimer>
 #include <QToolButton>
 #include <QToolTip>
 #include <QVariantAnimation>
@@ -242,20 +244,11 @@ public:
         button->setFocusPolicy(Qt::StrongFocus);
         button->setFixedSize(44, 44);
         expenseButton_ = button;
-        tabLayoutChange();
         button->show();
         return button;
     }
 
 protected:
-    void tabLayoutChange() override {
-        QTabBar::tabLayoutChange();
-        if (!expenseButton_) return;
-        const QRect slot = tabRect(expenseSlot_);
-        expenseButton_->move(slot.x() + (slot.width() - expenseButton_->width()) / 2,
-                             slot.y() + (slot.height() - expenseButton_->height()) / 2);
-    }
-
     bool event(QEvent *event) override {
         switch (event->type()) {
         case QEvent::HoverEnter:
@@ -279,13 +272,18 @@ protected:
     }
 
     void paintEvent(QPaintEvent *) override {
+        // Qt may scroll the tabs again after layout when the selected page changes.
+        if (expenseButton_) {
+            const QRect slot = tabRect(expenseSlot_);
+            expenseButton_->move(slot.center() - expenseButton_->rect().center());
+        }
         const qreal scale = devicePixelRatioF();
         QImage frame(size() * scale, QImage::Format_ARGB32_Premultiplied);
         frame.setDevicePixelRatio(scale);
         frame.fill(Qt::transparent);
         {
             QPainter painter(&frame);
-            const QRectF capsule = QRectF(tabRect(0).united(tabRect(2))).adjusted(0.5, 0.5, -0.5, -0.5);
+            const QRectF capsule = QRectF(tabRect(0).united(tabRect(count() - 1))).adjusted(0.5, 0.5, -0.5, -0.5);
             painter.setRenderHint(QPainter::Antialiasing);
             painter.setPen(capsuleBorder_);
             painter.setBrush(capsuleSurface_);
@@ -343,7 +341,8 @@ private:
     }
 
     void paintTabs(QPainter &painter) {
-        for (int index : {0, 2}) {
+        for (int index = 0; index < count(); ++index) {
+            if (index == expenseSlot_) continue;  // Its + button paints itself.
             QStyleOptionTab tab;
             initStyleOption(&tab, index);
             style()->drawControl(QStyle::CE_TabBarTab, &tab, &painter, this);
@@ -1096,7 +1095,7 @@ BudgetView::BudgetView(BudgetController &controller, QWidget *parent)
     tabs_->setIconSize(QSize(16, 16));
     const int homeTab = tabs_->addTab(makeHomePage(), QIcon::fromTheme(QStringLiteral("house")),
                                       QStringLiteral("Home"));
-    // Reserve the middle slot for the action so Home and Budgets still sit around the +.
+    // Keep the + expense sheet accessible from each page.
     const int expenseSlot = tabs_->addTab(new QWidget, QString());
     tabs_->setTabEnabled(expenseSlot, false);
     connect(recentExpensesAction_, &QPushButton::clicked, this, [this] {
@@ -1109,6 +1108,9 @@ BudgetView::BudgetView(BudgetController &controller, QWidget *parent)
     });
     const int budgetsTab = tabs_->addTab(makeBudgetsPage(), QIcon::fromTheme(QStringLiteral("wallet.bifold")),
                                          QStringLiteral("Budgets"));
+    analytics_ = new AnalyticsView;
+    analytics_->setObjectName(QStringLiteral("analyticsPage"));
+    tabs_->addTab(analytics_, QIcon::fromTheme(QStringLiteral("chart.bar")), QStringLiteral("Analytics"));
     auto *expenseButton = navigation->addExpenseButton(expenseSlot);
     connect(expenseButton, &QToolButton::clicked, this, [this, expenseButton] {
         openExpenseSheet(expenseButton);
@@ -1145,6 +1147,13 @@ BudgetView::BudgetView(BudgetController &controller, QWidget *parent)
     mainLayout->addWidget(feedback_);
     mainLayout->addWidget(tabs_, 1);
     expenseSheet_ = new ExpenseSheet(pages_, makeExpenseForm(), this);
+    // Detect midnight while running and date changes while the laptop was asleep.
+    auto *dateTimer = new QTimer(this);
+    connect(dateTimer, &QTimer::timeout, this, [this] { controller_.refreshDailyAllowances(); });
+    dateTimer->start(30000);
+    connect(qApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState state) {
+        if (state == Qt::ApplicationActive) controller_.refreshDailyAllowances();
+    });
     const QSize startupSize(500, 700);
     updateResponsiveLayout(startupSize.width());
     applyAppearance();
@@ -1838,7 +1847,7 @@ void BudgetView::applyAppearance() {
         QTabWidget#navigationTabs::pane { background: @canvas; border: none; }
         QTabWidget#navigationTabs::tab-bar { alignment: center; }
         QScrollArea#homeScroll, QScrollArea#budgetsScroll, QWidget#homePage, QWidget#budgetsPage,
-        QDialog#settingsSheet { background: @canvas; border: none; }
+        QScrollArea#analyticsScroll, QWidget#analyticsContent, QDialog#settingsSheet { background: @canvas; border: none; }
         QScrollArea#homeScroll QScrollBar:vertical, QScrollArea#budgetsScroll QScrollBar:vertical {
             background: @canvas; width: 7px; margin: 2px 0; border: none;
         }
@@ -1901,7 +1910,7 @@ void BudgetView::applyAppearance() {
         }
         QTabBar#mainNavigation::tab:first { margin-left: 8px; margin-right: 6px; }
         QTabBar#mainNavigation::tab:last { margin-left: 6px; margin-right: 8px; }
-        QTabBar#mainNavigation::tab:middle { width: 44px; height: 44px; padding: 0; margin: 4px 0; }
+        QTabBar#mainNavigation::tab:disabled { width: 44px; height: 44px; padding: 0; margin: 4px 0; }
         QTabBar#mainNavigation::tab:hover:!selected { background: @fill; }
         QTabBar#mainNavigation::tab:selected { background: @tint; color: @link; }
         QTabBar#mainNavigation::tab:selected:focus { border-color: @link; }
@@ -2198,6 +2207,12 @@ void BudgetView::showHome(const BudgetScreen &screen) {
     }
 }
 
+void BudgetView::showDateChange(const BudgetScreen &screen) {
+    // The weekly chart, active budgets and allowance can all change overnight.
+    showHome(screen);
+    analytics_->showAnalytics(screen.analytics);
+}
+
 void BudgetView::showScreen(const BudgetScreen &screen) {
     // Edits and deletes can change which budget a row index refers to.
     if (pages_->currentWidget() == budgetOverviewPage_ || pages_->currentWidget() == budgetEditorPage_) {
@@ -2207,7 +2222,7 @@ void BudgetView::showScreen(const BudgetScreen &screen) {
     overviewRow_ = -1;
     editingRow_ = -1;
     budgetOverviewSource_.clear();
-    showHome(screen);
+    showDateChange(screen);
     while (auto *item = budgetCards_->takeAt(0)) {
         delete item->widget();
         delete item;

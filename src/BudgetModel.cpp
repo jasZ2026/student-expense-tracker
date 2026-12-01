@@ -251,3 +251,37 @@ bool BudgetModel::removeExpense(qsizetype index, QString *error) {
 DecimalCents BudgetModel::remainingBudgetCents() const {
     return DecimalCents(totalCents()) - spendingCents_;
 }
+
+std::optional<DailySpendingAllowance> BudgetModel::dailySpendingAllowance(
+    qsizetype budgetIndex, const QDate &today) const {
+    if (budgetIndex < 0 || budgetIndex >= budgets_.size() || !today.isValid())
+        return std::nullopt;
+
+    const Budget &budget = budgets_.at(budgetIndex);
+    DailySpendingAllowance allowance;
+    allowance.remainingCents = DecimalCents(budget.amountCents);
+    const QDate through = today < budget.endDate ? today : budget.endDate;
+    for (const Expense &expense : expenses_) {
+        if (expense.date < budget.startDate || expense.date > through ||
+            expense.category.compare(budget.category, Qt::CaseInsensitive) != 0)
+            continue;
+        allowance.remainingCents = allowance.remainingCents - expense.amountCents;
+    }
+
+    if (today < budget.startDate) {
+        allowance.status = DailySpendingAllowance::Status::NotStarted;
+    } else if (today > budget.endDate) {
+        allowance.status = DailySpendingAllowance::Status::Ended;
+    } else {
+        // Old saved files may contain overlaps. An expense has no budget ID to resolve them.
+        for (qsizetype other = 0; other < budgets_.size(); ++other) {
+            if (other != budgetIndex && overlaps(budget, budgets_.at(other))) {
+                allowance.status = DailySpendingAllowance::Status::Ambiguous;
+                return allowance;
+            }
+        }
+        // Today and the final date both count, even for a one-day budget.
+        allowance.daysLeft = today.daysTo(budget.endDate) + 1;
+    }
+    return allowance;
+}
