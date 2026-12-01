@@ -9,6 +9,7 @@
 #include <array>
 
 class BudgetPageStack;
+class CategoryGlyph;
 class ExpenseSheet;
 class QComboBox;
 class QDateEdit;
@@ -46,6 +47,7 @@ protected:
 private:
     struct RecentExpenseRow {
         QWidget *container;
+        CategoryGlyph *glyph;
         QLabel *category;
         QLabel *date;
         QLabel *amount;
