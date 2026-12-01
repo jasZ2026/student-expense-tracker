@@ -662,7 +662,14 @@ void fillRow(QTableWidget *table, int row, const QStringList &values) {
 }
 
 QPushButton *makeExpenseTagsButton(const ExpenseRow &expense) {
-    auto *tags = makeButton(QStringLiteral("Tags (%1)").arg(expense.tags.size()));
+    const QString label = expense.tags.isEmpty()
+        ? QStringLiteral("Tags (0)")
+        : QStringLiteral("Tag: %1%2")
+              .arg(expense.tags.first(),
+                   expense.tags.size() > 1
+                       ? QStringLiteral(" (+%1)").arg(expense.tags.size() - 1)
+                       : QString());
+    auto *tags = makeButton(label);
     tags->setObjectName(QStringLiteral("expenseTagsButton"));
     tags->setAccessibleName(QStringLiteral("Show tags for expense on %1").arg(expense.date));
     tags->setToolTip(expense.tags.isEmpty() ? QStringLiteral("No tags")
@@ -2182,7 +2189,10 @@ void BudgetView::showHome(const BudgetScreen &screen) {
             const auto &expense = screen.expenses.at(index);
             row.glyph->setIcon(category_->itemIcon(category_->findText(expense.category)));
             row.category->setText(expense.category);
-            row.date->setText(expense.date);
+            row.date->setText(expense.tags.isEmpty()
+                                  ? expense.date
+                                  : QStringLiteral("%1 · Tag: %2").arg(expense.date,
+                                                                        expense.tags.first()));
             row.amount->setText(expense.amount);
         }
     }
