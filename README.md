@@ -10,12 +10,13 @@ A native Qt Widgets and C++ walking skeleton for CSCI 187, built on the [course 
 - Reject negative amounts and end dates before start dates in the model.
 - Record expenses with an amount and a date (today by default) in the GUI.
 - View total spending, remaining budget (negative when overspent), and a newest-first list of expenses.
+- Select a month in **Analytics** to see spending by category, a comparison with the previous month, and progress on today's active budgets.
 - Delete a budget or an expense: select its row and click **Delete budget** or **Delete expense**. The app asks you to confirm first. **Deletes can't be undone.**
 
 The planned daily amount includes both the start and end dates.
 
 - **Budget warnings.** A budget with 80% or more spent is near its limit and shows in amber on Home and in the Budgets table; one that is over shows in red. Saving an expense says where its budget now stands, for example "Expense saved. Dining out has used 88% of its budget: $8.85 left." or, in red, "Expense saved. Dining out is $3.15 over budget."
-- **Daily spending allowance.** Home shows, for each active budget, what is left spread over the days left, today and the last day included, and adds those up as "You can spend $X/day across active budgets". Allowances are rounded down to the cent, so following them never overspends. A budget that is used up or over allows $0.00/day. Meal-plan balance imports and charts are later increments.
+- **Daily spending allowance.** Home shows, for each active budget, what is left spread over the days left, today and the last day included, and adds those up as "You can spend $X/day across active budgets". Allowances are rounded down to the cent, so following them never overspends. A budget that is used up or over allows $0.00/day.
 
 - **Saving.** The app saves budgets and expenses after every successful change and loads them when it starts, so they remain available after the app is closed and reopened. If the saved file can't be loaded, the app says so and doesn't overwrite it.
 - **Exporting.** CSV exports include each expense's tags in a separate Tags column.
@@ -24,6 +25,16 @@ The planned daily amount includes both the start and end dates.
 - **Expense categories.** You can give each expense one of the budget categories, and the expense list shows it in a Category column. Expenses saved before categories existed show as Uncategorized.
 - **Expense tags.** Add one or more tags while logging an expense. Tags are separate from its category, stay with that expense after saving, and the first tag is shown inline in recent activity, expense history, and budget details. Open the tag button to view all tags.
 - **Upgrade backup.** The first time the app opens and upgrades a version 1 data file, it first copies the file to `budget.sqlite.v1-backup.sqlite` in the same folder. If that name already exists, it uses a timestamped name instead. It never replaces an existing backup.
+
+## Spending analytics
+
+Choose **Analytics** in the bottom navigation. Select one of the six monthly bars, or focus it with Tab and press Space. The summary shows the transaction count, exact total, and categories from highest to lowest spending. Expenses with no recorded category appear under **Uncategorized**. Future-dated expenses appear on their recorded date.
+
+The current month compares matching dates in the previous month, capped at its last day. For example, $84 spent through November 15 compared with $105 through October 15 shows **$21.00 less**. Earlier bars compare complete calendar months. The summary indicates when the comparison period has no recorded expenses.
+
+**Active category budgets** always shows today's figures, even while exploring a past month. Each budget shows spending through today, its allocation, the remaining balance, spending today, and a daily allowance. The allowance divides the remaining balance by the days left in the budget, including today and the end date. With $30 remaining and five days left, it shows **$6.00/day**. Hover over a repeating allowance to see its exact balance and divisor. Totals and balances retain fractional cents.
+
+Home's allowance includes any future-dated expenses already recorded within the budget period and rounds its daily guidance down to whole cents. Analytics uses expenses through today. Both screens read the existing saved budgets and expenses.
 
 ## Design diagrams
 
@@ -66,12 +77,14 @@ Amounts enter the function as text so binary floating-point arithmetic cannot al
 
 The text format uses ASCII digits with an optional decimal fraction, such as `"12"`, `"12.99"`, or `"0.00001"`. Surrounding whitespace is trimmed; leading zeros and extra fractional digits are retained numerically. Exponents, currency symbols, grouping commas, internal whitespace, a leading plus, and missing integer or fractional digits are rejected. Negative amounts are rejected; textual zero, including `"-0.000"`, is valid. Empty text, `nullptr`, NaN/infinity text, booleans, native numeric values, and totals exceeding exactly `9223372036854775807` cents are rejected without changing balances.
 
-Tests use the vendored doctest header. Each new test file should include `doctest.h`; only `tests/test_main.cpp` defines the test runner.
+Core tests use the vendored doctest header and share the runner in `tests/test_main.cpp`. The separate `analytics_view` test target exercises the real Qt widgets with an offscreen display.
 
 ## Project structure
 
 - `src/BudgetModel.*`: holds budgets and expenses, validates rules, and calculates totals. It has no dependency on the view, the controller, or storage.
 - `src/DecimalCents.*`: preserves fractional cents with exact decimal arithmetic.
+- `src/SpendingAnalytics.*` groups expenses by calendar month and category and calculates the comparison periods.
+- `src/AnalyticsView.*` displays the monthly spending graph, selected month's summary and active budgets.
 - `src/BudgetController.*`: receives requests from the view as raw text and dates, calls the model, formats money and dates as strings, and pushes the result to the display.
 - `src/BudgetDisplay.h`: the abstract interface the controller uses to show a screen or a message. It holds only view-ready strings.
 - `src/BudgetView.*`: Qt Widgets forms and tables. It implements `BudgetDisplay`.
