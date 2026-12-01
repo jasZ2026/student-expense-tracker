@@ -9,6 +9,7 @@
 
 #include <array>
 
+class AnalyticsView;
 class BudgetPageStack;
 class CategoryGlyph;
 class ExpenseSheet;
@@ -33,6 +34,7 @@ public:
     explicit BudgetView(BudgetController &controller, QWidget *parent = nullptr);
 
     void showScreen(const BudgetScreen &screen) override;
+    void showDateChange(const BudgetScreen &screen) override;
     void showMessage(const QString &text, bool isError) override;
     // Opens the question after the controller call that raised it has returned.
     void askBudgetConflict(const QString &message) override;
@@ -103,6 +105,7 @@ private:
     QTableWidget *budgetOverviewTransactions_;
     QWidget *budgetOverviewEmpty_;
     QTabWidget *tabs_;
+    AnalyticsView *analytics_;
     QComboBox *category_;
     QLineEdit *budgetAmount_;
     QDateEdit *startDate_;

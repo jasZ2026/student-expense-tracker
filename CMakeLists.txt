@@ -25,15 +25,17 @@ target_link_libraries(budget_store PUBLIC budget_model Qt6::Core Qt6::Sql)
 add_library(budget_controller STATIC src/BudgetController.cpp)
 target_link_libraries(budget_controller PUBLIC budget_model budget_store Qt6::Core)
 
-# The GUI application.
-add_executable(app src/main.cpp src/BudgetView.cpp src/ui.qrc)
-target_link_libraries(app PRIVATE budget_controller Qt6::Widgets)
+# The app and interaction tests use the same widgets and platform-specific behavior.
+add_library(budget_view STATIC src/BudgetView.cpp src/AnalyticsView.cpp)
+target_link_libraries(budget_view PUBLIC budget_controller Qt6::Widgets)
+add_executable(app src/main.cpp src/ui.qrc)
+target_link_libraries(app PRIVATE budget_view)
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
     enable_language(OBJCXX)
     find_library(APPKIT_FRAMEWORK AppKit)
-    target_sources(app PRIVATE src/MacAccessibility.mm)
-    target_link_libraries(app PRIVATE "${APPKIT_FRAMEWORK}")
+    target_sources(budget_view PRIVATE src/MacAccessibility.mm)
+    target_link_libraries(budget_view PRIVATE "${APPKIT_FRAMEWORK}")
 
     set(app_name "SCU Student Budget")
     set(app_icon src/assets/app-icon.icns)
