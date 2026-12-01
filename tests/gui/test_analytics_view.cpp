@@ -103,7 +103,10 @@ TEST_CASE_FIXTURE(Tracker, "Selecting a monthly bar by keyboard shows its exact 
 TEST_CASE_FIXTURE(Tracker, "Saving an expense refreshes active budgets and preserves a selected historical month") {
     REQUIRE(controller.createBudget("Groceries", "100", today, today));
     month("2026-10")->click();
-    named<QToolButton>(view, "quickExpenseButton")->click();
+    auto *bar = tabs->tabBar();
+    auto *quickExpense = named<QToolButton>(view, "quickExpenseButton");
+    REQUIRE(bar->childAt(bar->tabRect(1).center()) == quickExpense);
+    quickExpense->click();
     auto *form = named<QWidget>(view, "expenseSheetForm");
     REQUIRE(form->isVisible());
     auto *amount = named<QLineEdit>(*form, "quickExpenseAmount");

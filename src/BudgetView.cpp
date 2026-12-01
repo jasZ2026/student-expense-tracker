@@ -244,20 +244,11 @@ public:
         button->setFocusPolicy(Qt::StrongFocus);
         button->setFixedSize(44, 44);
         expenseButton_ = button;
-        tabLayoutChange();
         button->show();
         return button;
     }
 
 protected:
-    void tabLayoutChange() override {
-        QTabBar::tabLayoutChange();
-        if (!expenseButton_) return;
-        const QRect slot = tabRect(expenseSlot_);
-        expenseButton_->move(slot.x() + (slot.width() - expenseButton_->width()) / 2,
-                             slot.y() + (slot.height() - expenseButton_->height()) / 2);
-    }
-
     bool event(QEvent *event) override {
         switch (event->type()) {
         case QEvent::HoverEnter:
@@ -281,6 +272,11 @@ protected:
     }
 
     void paintEvent(QPaintEvent *) override {
+        // Qt may scroll the tabs again after layout when the selected page changes.
+        if (expenseButton_) {
+            const QRect slot = tabRect(expenseSlot_);
+            expenseButton_->move(slot.center() - expenseButton_->rect().center());
+        }
         const qreal scale = devicePixelRatioF();
         QImage frame(size() * scale, QImage::Format_ARGB32_Premultiplied);
         frame.setDevicePixelRatio(scale);

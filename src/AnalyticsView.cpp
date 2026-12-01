@@ -151,11 +151,9 @@ AnalyticsView::AnalyticsView(QWidget *parent) : QWidget(parent) {
     layout->setContentsMargins(20, 18, 20, 18);
     layout->setSpacing(12);
 
-    auto *title = label(QStringLiteral("Spending analytics"), true);
-    QFont titleFont = title->font();
+    QFont titleFont = font();
+    titleFont.setBold(true);
     titleFont.setPointSize(20);
-    title->setFont(titleFont);
-    layout->addWidget(title);
 
     overview_ = new QBoxLayout(QBoxLayout::LeftToRight);
     overview_->setSpacing(12);
