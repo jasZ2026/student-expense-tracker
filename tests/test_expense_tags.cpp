@@ -45,18 +45,25 @@ TEST_CASE("expense tags allow 32 characters and reject longer tags without chang
     CHECK(model.totalSpendingCents().toString() == QStringLiteral("500"));
 }
 
-TEST_CASE("expense tags are passed through to the displayed expense row") {
+TEST_CASE("expense tags are passed through to the displayed expense and budget detail rows") {
     BudgetModel model;
     BudgetController controller(model);
     FakeDisplay display;
     controller.setDisplay(&display);
 
+    REQUIRE(controller.createBudget("Groceries", "20", kDate, kDate));
     REQUIRE(controller.addExpense("5", kDate, "Groceries",
                                   {QStringLiteral("Market"), QStringLiteral("Weekly")}));
 
     REQUIRE(display.screens.back().expenses.size() == 1);
     CHECK(display.screens.back().expenses.at(0).category == QStringLiteral("Groceries"));
     CHECK(display.screens.back().expenses.at(0).tags ==
+          QStringList{QStringLiteral("Market"), QStringLiteral("Weekly")});
+
+    const auto budget = controller.budgetDetails(0);
+    REQUIRE(budget.has_value());
+    REQUIRE(budget->expenses.size() == 1);
+    CHECK(budget->expenses.at(0).tags ==
           QStringList{QStringLiteral("Market"), QStringLiteral("Weekly")});
 }
 

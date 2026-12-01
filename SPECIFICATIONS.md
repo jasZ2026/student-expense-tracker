@@ -93,7 +93,7 @@ The main window, titled "SCU Student Budget," contains:
 
 - A budget form with a category drop-down (Meal plan, Groceries, Dining out, Transport, School supplies, Other), a dollar amount field, and start and end date pickers. The start date defaults to today and the end date to one month later. Budgets can be added, updated, or deleted after confirmation.
 - An expense form with a category drop-down, dollar amount field, date picker defaulting to today, and an Add tag button. Added tags appear as bubbles in their own area and are cleared after a successful expense save. Expenses can be saved and deleted after confirmation.
-- Each expense in history has a Tags button that opens a popup listing that expense's tags.
+- Each expense in history and in a budget's transaction list has a Tags button that opens a popup listing that expense's tags.
 - Labels for total budget, total spending, and remaining budget. A negative remaining budget is shown with a minus sign.
 - A budget table with Category, Total, Period, and Per day columns.
 - A newest-first expense table with Date, Category, and Amount columns.

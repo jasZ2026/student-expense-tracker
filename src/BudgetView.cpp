@@ -661,11 +661,31 @@ void fillRow(QTableWidget *table, int row, const QStringList &values) {
     }
 }
 
+QPushButton *makeExpenseTagsButton(const ExpenseRow &expense) {
+    auto *tags = makeButton(QStringLiteral("Tags (%1)").arg(expense.tags.size()));
+    tags->setObjectName(QStringLiteral("expenseTagsButton"));
+    tags->setAccessibleName(QStringLiteral("Show tags for expense on %1").arg(expense.date));
+    tags->setToolTip(expense.tags.isEmpty() ? QStringLiteral("No tags")
+                                            : expense.tags.join(QStringLiteral(", ")));
+    QObject::connect(tags, &QPushButton::clicked, tags, [tags, expenseTags = expense.tags] {
+        QMessageBox box(tags);
+        box.setWindowTitle(QStringLiteral("Expense tags"));
+        box.setIcon(QMessageBox::NoIcon);
+        box.setText(expenseTags.isEmpty()
+                        ? QStringLiteral("No tags have been added to this expense.")
+                        : expenseTags.join(QLatin1Char('\n')));
+        box.setStandardButtons(QMessageBox::Close);
+        box.exec();
+    });
+    return tags;
+}
+
 void fillDatedExpenses(QTableWidget *table, const QVector<ExpenseRow> &expenses) {
     table->setRowCount(expenses.size());
     for (int index = 0; index < expenses.size(); ++index) {
         const auto &expense = expenses.at(index);
         fillRow(table, index, {expense.date, expense.amount});
+        table->setCellWidget(index, 2, makeExpenseTagsButton(expense));
     }
 }
 
@@ -1356,12 +1376,15 @@ QWidget *BudgetView::makeBudgetOverviewPage() {
     layout->addWidget(overviewFeedback_);
 
     layout->addWidget(makeLabel(QStringLiteral("Transactions"), 17, true));
-    budgetOverviewTransactions_ = makeTable({QStringLiteral("Date"), QStringLiteral("Amount")});
+    budgetOverviewTransactions_ = makeTable(
+        {QStringLiteral("Date"), QStringLiteral("Amount"), QStringLiteral("Tags")});
     budgetOverviewTransactions_->setObjectName(QStringLiteral("budgetOverviewTransactions"));
     budgetOverviewTransactions_->setAccessibleName(QStringLiteral("Budget transactions"));
     budgetOverviewTransactions_->setAccessibleDescription(QStringLiteral("Newest first."));
     budgetOverviewTransactions_->setSelectionMode(QAbstractItemView::NoSelection);
     alignColumns(budgetOverviewTransactions_, {1});
+    budgetOverviewTransactions_->horizontalHeader()->setSectionResizeMode(
+        2, QHeaderView::ResizeToContents);
     budgetOverviewEmpty_ = makeEmptyState(budgetOverviewTransactions_,
         QStringLiteral("No transactions yet"),
         QStringLiteral("Expenses must match the category and dates."));
@@ -2200,22 +2223,7 @@ void BudgetView::showScreen(const BudgetScreen &screen) {
         auto *amount = expensesTable_->item(row, 1);
         amount->setFont(amountFont);
         amount->setToolTip(expense.amount);
-        auto *tags = makeButton(QStringLiteral("Tags (%1)").arg(expense.tags.size()));
-        tags->setObjectName(QStringLiteral("expenseTagsButton"));
-        tags->setAccessibleName(QStringLiteral("Show tags for expense on %1").arg(expense.date));
-        tags->setToolTip(expense.tags.isEmpty() ? QStringLiteral("No tags")
-                                                : expense.tags.join(QStringLiteral(", ")));
-        connect(tags, &QPushButton::clicked, this, [this, expenseTags = expense.tags] {
-            QMessageBox box(this);
-            box.setWindowTitle(QStringLiteral("Expense tags"));
-            box.setIcon(QMessageBox::NoIcon);
-            box.setText(expenseTags.isEmpty()
-                            ? QStringLiteral("No tags have been added to this expense.")
-                            : expenseTags.join(QLatin1Char('\n')));
-            box.setStandardButtons(QMessageBox::Close);
-            box.exec();
-        });
-        expensesTable_->setCellWidget(row, 2, tags);
+        expensesTable_->setCellWidget(row, 2, makeExpenseTagsButton(expense));
     }
 
     // Rows may have moved or gone, so a delete must not act on a stale highlight. This runs after
