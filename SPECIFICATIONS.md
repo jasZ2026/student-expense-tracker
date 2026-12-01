@@ -95,7 +95,7 @@ The main window, titled "SCU Student Budget," contains:
 - An expense form with a category drop-down, dollar amount field, and date picker defaulting to today. Expenses can be saved and deleted after confirmation.
 - Labels for total budget, total spending, and remaining budget. A negative remaining budget is shown with a minus sign.
 - A budget table with Category, Total, Period, and Per day columns.
-- A newest-first expense table with Date, Category, and Amount columns.
+- A newest-first expense history. Selecting an entry enables editing its amount, date, and category. Saving replaces the selected record, preserves fractional cents, and recalculates the affected budgets. Cancel discards the draft.
 - Feedback messages for rejected actions, successful changes, and persistence failures. Duplicate overlapping budgets for the same category prompt the user to update the existing budget, choose another category, or cancel.
 
 ## Persistence

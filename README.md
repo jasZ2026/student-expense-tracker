@@ -8,7 +8,7 @@ A native Qt Widgets and C++ walking skeleton for CSCI 187, built on the [course 
 - View the combined budget total and each budget's amount per day.
 - View categories in the budget list, with each budget's spending and what is left (shown in red when it is over). Spending counts only expenses in that category and inside the budget's dates. Double-click a budget to see those expenses. When the window is too narrow for every column, the table hides Period and Planned per day instead of scrolling sideways or cutting them off; double-clicking a budget still shows both in its details.
 - Reject negative amounts and end dates before start dates in the model.
-- Record expenses with an amount and a date (today by default) in the GUI.
+- Record expenses with an amount and a date (today by default) in the GUI. From **Home → Recent transactions → View all**, select a transaction and choose **Edit expense** to change its amount, date, or category. Saving updates the affected budgets and spending totals.
 - View total spending, remaining budget (negative when overspent), and a newest-first list of expenses.
 - Delete a budget or an expense: select its row and click **Delete budget** or **Delete expense**. The app asks you to confirm first. **Deletes can't be undone.**
 

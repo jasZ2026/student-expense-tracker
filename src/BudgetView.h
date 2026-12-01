@@ -64,6 +64,8 @@ private:
     QWidget *makeExpenseForm();
     QWidget *makeExpenseHistoryPage();
     void closeExpenseHistory();
+    void editSelectedExpense();
+    void closeExpenseEditor();
     void openExpenseSheet(QWidget *source);
     void showHome(const BudgetScreen &screen);
     void applyAppearance();
@@ -89,6 +91,8 @@ private:
     QPushButton *saveBudgetAction_;
     QVBoxLayout *budgetCards_;
     QWidget *expenseHistoryPage_;
+    QWidget *expenseEditorPage_ = nullptr;
+    QLabel *expenseEditFeedback_ = nullptr;
     ExpenseSheet *expenseSheet_ = nullptr;
     QPushButton *budgetOverviewBack_;
     QPointer<QPushButton> budgetOverviewSource_;

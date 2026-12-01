@@ -27,6 +27,12 @@ struct BudgetForm {
     QDate endDate;
 };
 
+struct ExpenseForm {
+    QString amount;  // plain dollar text, including any fractional cents
+    QDate date;
+    QString category;  // empty for an uncategorized expense
+};
+
 struct ExpenseRow {
     QString date;
     QString amount;

@@ -82,6 +82,8 @@ public:
         return false;
     }
 
+    bool replaceExpense(qsizetype index, const QString &amountDollars, const QDate &date,
+                        const QString &category, QString *error = nullptr);
     const QVector<Expense> &expenses() const { return expenses_; }  // entry order
     // Removes one expense and its exact amount from total spending; the rest keep their order.
     bool removeExpense(qsizetype index, QString *error = nullptr);
@@ -91,9 +93,9 @@ public:
 private:
     // The rules every budget must pass; otherBudgetsCents is the total it is added to.
     static bool checkBudget(const Budget &budget, qint64 otherBudgetsCents, QString *error);
-    // Only validated text can reach the exact cents accumulator.
-    bool addExpenseCents(const DecimalCents &amountCents, const QDate &date,
-                         const QString &category, QString *error);
+    // index == expenses_.size() appends. Replacements keep their original entry order.
+    bool writeExpense(qsizetype index, const QString &amountDollars, const QDate &date,
+                      const QString &category, QString *error);
     QVector<Budget> budgets_;
     QVector<Expense> expenses_;
     DecimalCents spendingCents_;

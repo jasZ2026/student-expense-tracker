@@ -52,6 +52,7 @@
 #include <QWindow>
 
 #include <cmath>
+#include <limits>
 #include <utility>
 
 #ifdef Q_OS_MACOS
@@ -1696,19 +1697,22 @@ QWidget *BudgetView::makeExpenseHistoryPage() {
     auto *history = new QVBoxLayout(historyBox);
     history->setContentsMargins(15, 12, 15, 12);
     history->setSpacing(6);
-    auto *historyHeading = new QHBoxLayout;
-    auto *historyTitle = new QVBoxLayout;
-    historyTitle->setSpacing(3);
-    historyTitle->addWidget(makeLabel(QStringLiteral("Expense history"), 20, true));
-    historyTitle->addWidget(makeLabel(QStringLiteral("Newest first"), 11, false, true));
-    historyHeading->addLayout(historyTitle);
-    historyHeading->addStretch();
+    history->addWidget(makeLabel(QStringLiteral("Expense history"), 20, true));
+    auto *hint = makeLabel(QStringLiteral("Select an expense to edit or delete it."), 11, false, true);
+    hint->setWordWrap(true);
+    history->addWidget(hint);
+    auto *editExpense = makeButton(QStringLiteral("Edit expense"));
+    editExpense->setObjectName(QStringLiteral("editExpenseAction"));
+    editExpense->setEnabled(false);
     auto *deleteExpense = makeButton(QStringLiteral("Delete expense"));
     deleteExpense->setObjectName(QStringLiteral("deleteExpenseAction"));
     deleteExpense->setProperty("destructive", true);
-    deleteExpense->hide();
-    historyHeading->addWidget(deleteExpense);
-    history->addLayout(historyHeading);
+    deleteExpense->setEnabled(false);
+    auto *actions = new QHBoxLayout;
+    actions->addWidget(editExpense);
+    actions->addWidget(deleteExpense);
+    history->addLayout(actions);
+    connect(editExpense, &QPushButton::clicked, this, &BudgetView::editSelectedExpense);
     connect(deleteExpense, &QPushButton::clicked, this, [this] {
         controller_.requestDeleteExpense(selectedRow(expensesTable_));
     });
@@ -1726,7 +1730,12 @@ QWidget *BudgetView::makeExpenseHistoryPage() {
                                     QStringLiteral("Save an expense to see it here."));
     history->addWidget(expensesTable_, 1);
     connect(expensesTable_, &QTableWidget::itemSelectionChanged, this,
-            [this, deleteExpense] { deleteExpense->setVisible(selectedRow(expensesTable_) >= 0); });
+            [this, editExpense, deleteExpense] {
+                const bool selected = selectedRow(expensesTable_) >= 0;
+                editExpense->setEnabled(selected);
+                deleteExpense->setEnabled(selected);
+            });
+    connect(expensesTable_, &QTableWidget::cellDoubleClicked, this, &BudgetView::editSelectedExpense);
     layout->addWidget(historyBox, 1);
     historyFeedback_ = new QLabel;
     historyFeedback_->setAccessibleDescription(QStringLiteral("Status"));
@@ -1734,13 +1743,86 @@ QWidget *BudgetView::makeExpenseHistoryPage() {
     historyFeedback_->hide();
     layout->addWidget(historyFeedback_);
     QWidget::setTabOrder(back, expensesTable_);
-    QWidget::setTabOrder(expensesTable_, deleteExpense);
+    QWidget::setTabOrder(expensesTable_, editExpense);
+    QWidget::setTabOrder(editExpense, deleteExpense);
     return page;
 }
 
 void BudgetView::closeExpenseHistory() {
     pages_->showPage(mainPage_);
     recentExpensesAction_->setFocus();
+}
+
+void BudgetView::editSelectedExpense() {
+    const int row = selectedRow(expensesTable_);
+    const auto form = controller_.expenseForm(row);
+    if (!form || expenseEditorPage_) return;
+
+    auto *page = new QWidget;
+    page->setObjectName(QStringLiteral("expenseEditor"));
+    auto *layout = makePageLayout(page);
+    auto *cancel = makeButton(QStringLiteral("Cancel"));
+    cancel->setProperty("pageBack", true);
+    layout->addWidget(cancel, 0, Qt::AlignLeft);
+    connect(cancel, &QPushButton::clicked, this, &BudgetView::closeExpenseEditor);
+    auto *escape = new QShortcut(QKeySequence(Qt::Key_Escape), page);
+    escape->setContext(Qt::WidgetWithChildrenShortcut);
+    connect(escape, &QShortcut::activated, this, &BudgetView::closeExpenseEditor);
+    layout->addWidget(makeLabel(QStringLiteral("Edit expense"), 23, true));
+
+    auto *card = new QWidget;
+    card->setProperty("pageCard", true);
+    auto *content = new QVBoxLayout(card);
+    content->setContentsMargins(16, 16, 16, 16);
+    content->setSpacing(12);
+    auto *fields = makeForm();
+    auto *amount = new QLineEdit;
+    amount->setProperty("amountField", true);
+    amount->setMaxLength(std::numeric_limits<int>::max());
+    amount->setText(form->amount);
+    auto *category = makeCategoryPicker();
+    category->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    for (int i = 0; i < category->count(); ++i) category->setItemData(i, category->itemText(i));
+    // Preserve stored categories outside the picker, including the empty legacy value.
+    if (!form->category.isEmpty() && category->findData(form->category) < 0)
+        category->addItem(form->category, form->category);
+    category->addItem(form->category == QStringLiteral("Uncategorized") ? QStringLiteral("No category")
+                                                                        : QStringLiteral("Uncategorized"),
+                      QStringLiteral(""));
+    category->setCurrentIndex(category->findData(form->category));
+    auto *date = makeDateEdit(form->date);
+    date->setDateRange(qMin(date->minimumDate(), form->date), qMax(date->maximumDate(), form->date));
+    date->setDate(form->date);
+    addField(fields, QStringLiteral("Amount ($)"), amount);
+    addField(fields, QStringLiteral("Category"), category);
+    addField(fields, QStringLiteral("Date"), date);
+    content->addLayout(fields);
+    expenseEditFeedback_ = makeLabel(QString(), 12);
+    expenseEditFeedback_->setWordWrap(true);
+    expenseEditFeedback_->hide();
+    content->addWidget(expenseEditFeedback_);
+    auto *save = makeButton(QStringLiteral("Save changes"), true);
+    content->addWidget(save);
+    connect(save, &QPushButton::clicked, page, [this, row, amount, date, category] {
+        controller_.updateExpense(row, amount->text(), date->date(), category->currentData().toString());
+    });
+    connect(amount, &QLineEdit::returnPressed, save, &QPushButton::click);
+    layout->addWidget(card);
+    layout->addStretch();
+    expenseEditorPage_ = page;
+    pages_->addWidget(page);
+    pages_->showPage(page);
+    amount->setFocus();
+    amount->selectAll();
+}
+
+void BudgetView::closeExpenseEditor() {
+    pages_->showPage(expenseHistoryPage_);
+    pages_->removeWidget(expenseEditorPage_);
+    expenseEditorPage_->deleteLater();
+    expenseEditorPage_ = nullptr;
+    expenseEditFeedback_ = nullptr;
+    expensesTable_->setFocus();
 }
 
 void BudgetView::openExpenseSheet(QWidget *source) {
@@ -2057,6 +2139,8 @@ void BudgetView::showHome(const BudgetScreen &screen) {
 }
 
 void BudgetView::showScreen(const BudgetScreen &screen) {
+    // A refreshed history can put a different expense at the row being edited.
+    if (expenseEditorPage_) closeExpenseEditor();
     // Edits and deletes can change which budget a row index refers to.
     if (pages_->currentWidget() == budgetOverviewPage_ || pages_->currentWidget() == budgetEditorPage_) {
         pages_->showPage(mainPage_);
@@ -2101,11 +2185,13 @@ void BudgetView::showScreen(const BudgetScreen &screen) {
     expensesEmpty_->setVisible(screen.expenses.isEmpty());
     expensesTable_->setAccessibleDescription(screen.expenses.isEmpty()
         ? QStringLiteral("No expenses yet. Use the entry form to log one.")
-        : QStringLiteral("Newest first. Select an expense to delete it."));
+        : QStringLiteral("Newest first. Select an expense to edit or delete it."));
 }
 
 void BudgetView::showMessage(const QString &text, bool isError) {
-    if (pages_->currentWidget() == budgetEditorPage_) {
+    if (expenseEditorPage_) {
+        setInlineMessage(expenseEditFeedback_, text, isError);
+    } else if (pages_->currentWidget() == budgetEditorPage_) {
         setInlineMessage(editorFeedback_, text, isError);
     } else if (pages_->currentWidget() == budgetOverviewPage_) {
         setInlineMessage(overviewFeedback_, text, isError);
