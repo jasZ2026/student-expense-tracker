@@ -104,7 +104,8 @@ QString formatPeriod(const Budget &budget) {
 
 ExpenseRow formatExpense(const Expense &expense) {
     return {formatDate(expense.date), formatMoney(expense.amountCents),
-            expense.category.isEmpty() ? QStringLiteral("Uncategorized") : expense.category};
+            expense.category.isEmpty() ? QStringLiteral("Uncategorized") : expense.category,
+            expense.tags};
 }
 
 bool matchesBudget(const Expense &expense, const Budget &budget) {
@@ -134,6 +135,10 @@ QString csvCategory(QString category) {
         category.prepend(QLatin1Char('\''));
     category.replace(QStringLiteral("\""), QStringLiteral("\"\""));
     return QLatin1Char('"') + category + QLatin1Char('"');
+}
+
+QString csvTags(const QStringList &tags) {
+    return tags.isEmpty() ? QString() : csvCategory(tags.join(QStringLiteral("; ")));
 }
 
 // A budget at or past this share of its amount is near its limit.
@@ -217,19 +222,20 @@ bool BudgetController::exportCsv(const QString &path, QString *error) const {
     }
 
     QTextStream csv(&file);
-    csv << "Type,Category,Amount (USD),Expense date,Budget start,Budget end\r\n";
+    csv << "Type,Category,Amount (USD),Expense date,Budget start,Budget end,Tags\r\n";
     for (const Budget &budget : model_.budgets()) {
         csv << "Budget," << csvCategory(budget.category) << ','
             << DecimalCents(budget.amountCents).toDollarsString() << ",,"
             << budget.startDate.toString(Qt::ISODate) << ','
-            << budget.endDate.toString(Qt::ISODate) << "\r\n";
+            << budget.endDate.toString(Qt::ISODate) << ",\r\n";
     }
     for (qsizetype index : shownExpenseOrder()) {
         const Expense &expense = model_.expenses().at(index);
         const QString category = expense.category.isEmpty() ? QStringLiteral("Uncategorized")
                                                            : expense.category;
         csv << "Expense," << csvCategory(category) << ',' << expense.amountCents.toDollarsString()
-            << ',' << expense.date.toString(Qt::ISODate) << ",,\r\n";
+            << ',' << expense.date.toString(Qt::ISODate) << ",,,"
+            << csvTags(expense.tags) << "\r\n";
     }
     csv.flush();
     if (csv.status() != QTextStream::Ok || !file.commit()) {
@@ -421,9 +427,9 @@ bool BudgetController::updateBudget(int shownRow, const QString &category,
 }
 
 bool BudgetController::addExpense(const QString &amountText, const QDate &date,
-                                  const QString &category) {
+                                  const QString &category, const QStringList &tags) {
     QString error;
-    if (!model_.addExpense(amountText, date, category, &error))
+    if (!model_.addExpense(amountText, date, category, tags, &error))
         return commitAndShow(false, error, {});
     return showSavedExpense(model_.expenses().size() - 1, QStringLiteral("Expense saved."));
 }
@@ -497,7 +503,7 @@ bool BudgetController::resolveDelete(DeleteChoice choice) {
     // remove something the user never confirmed.
     const auto stillAtIndex = [this](const PendingDelete &named) {
         const auto fields = [](const PendingDelete &item) {
-            return std::tie(item.category, item.amountCents, item.startDate, item.endDate);
+            return std::tie(item.category, item.amountCents, item.tags, item.startDate, item.endDate);
         };
         const std::optional<PendingDelete> current = deleteCandidate(named.kind, named.index);
         return current && fields(*current) == fields(named);
@@ -523,13 +529,13 @@ BudgetController::deleteCandidate(PendingDelete::Kind kind, qsizetype index) con
         if (index < 0 || index >= model_.budgets().size()) return std::nullopt;
         const Budget &budget = model_.budgets().at(index);
         return PendingDelete{kind, index, budget.category,
-                             DecimalCents(budget.amountCents).toString(), budget.startDate,
+                             DecimalCents(budget.amountCents).toString(), {}, budget.startDate,
                              budget.endDate};
     }
     if (index < 0 || index >= model_.expenses().size()) return std::nullopt;
     const Expense &expense = model_.expenses().at(index);
     return PendingDelete{kind, index, expense.category, expense.amountCents.toString(),
-                         expense.date, QDate()};
+                         expense.tags, expense.date, QDate()};
 }
 
 // Nothing changes until the display's answer comes back through resolveDelete.

@@ -18,9 +18,11 @@ The planned daily amount includes both the start and end dates.
 - **Daily spending allowance.** Home shows, for each active budget, what is left spread over the days left, today and the last day included, and adds those up as "You can spend $X/day across active budgets". Allowances are rounded down to the cent, so following them never overspends. A budget that is used up or over allows $0.00/day. Meal-plan balance imports and charts are later increments.
 
 - **Saving.** The app saves budgets and expenses after every successful change and loads them when it starts, so they remain available after the app is closed and reopened. If the saved file can't be loaded, the app says so and doesn't overwrite it.
+- **Exporting.** CSV exports include each expense's tags in a separate Tags column.
 - **Entering amounts.** The GUI provides budget entry and update, expense entry, the totals, and the expense list. You type amounts as dollar text, and the model validates them.
 - **Duplicate budgets.** Adding a budget for a category that already has one in an overlapping time frame doesn't create a second budget. The app tells you about the existing budget and lets you update it, choose another category, or cancel.
 - **Expense categories.** You can give each expense one of the budget categories, and the expense list shows it in a Category column. Expenses saved before categories existed show as Uncategorized.
+- **Expense tags.** Add one or more tags while logging an expense. Home, expense history, and budget details show up to two tags per expense. A +N pill counts additional tags. Select any pill to see the full list. Editing the amount, date, or category preserves the tags.
 - **Upgrade backup.** The first time the app opens and upgrades a version 1 data file, it first copies the file to `budget.sqlite.v1-backup.sqlite` in the same folder. If that name already exists, it uses a timestamped name instead. It never replaces an existing backup.
 
 ## Design diagrams

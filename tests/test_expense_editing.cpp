@@ -13,7 +13,8 @@ TEST_CASE("editing a history row moves exact spending between periods and catego
     controller.setDisplay(&display);
     REQUIRE(controller.createBudget("Groceries", "40", jan1, jan1.addDays(30)));
     REQUIRE(controller.createBudget("Transport", "10", feb1, feb1.addDays(27)));
-    REQUIRE(controller.addExpense("2.345", jan1, "Groceries"));
+    const QStringList tags{"Lunch", "On campus"};
+    REQUIRE(controller.addExpense("2.345", jan1, "Groceries", tags));
     REQUIRE(controller.addExpense("3", jan1, "Groceries"));
     REQUIRE(controller.addExpense("1", feb1, "Transport"));
 
@@ -33,6 +34,7 @@ TEST_CASE("editing a history row moves exact spending between periods and catego
     CHECK(screen.totalSpending == "$13.005");
     CHECK(screen.remaining == "$36.995");
     CHECK(screen.expenses.first().amount == "$9.005");
+    CHECK(screen.expenses.first().tags == tags);
     CHECK(screen.budgets[0].spent == "$3.00");
     CHECK(screen.budgets[1].balance == "$0.005 over");
     CHECK(controller.budgetDetails(0)->expenses.size() == 1);

@@ -1,4 +1,5 @@
 #include "BudgetModel.h"
+#include "ExpenseTagRules.h"
 
 #include <QRegularExpression>
 
@@ -168,7 +169,12 @@ bool BudgetModel::addExpense(const QString &amountDollars, const QDate &date, QS
 
 bool BudgetModel::addExpense(const QString &amountDollars, const QDate &date,
                              const QString &category, QString *error) {
-    return writeExpense(expenses_.size(), amountDollars, date, category, error);
+    return addExpense(amountDollars, date, category, {}, error);
+}
+
+bool BudgetModel::addExpense(const QString &amountDollars, const QDate &date,
+                             const QString &category, const QStringList &tags, QString *error) {
+    return writeExpense(expenses_.size(), amountDollars, date, category, tags, error);
 }
 
 bool BudgetModel::replaceExpense(qsizetype index, const QString &amountDollars, const QDate &date,
@@ -177,7 +183,7 @@ bool BudgetModel::replaceExpense(qsizetype index, const QString &amountDollars, 
         if (error) *error = QStringLiteral("Choose an expense to edit.");
         return false;
     }
-    return writeExpense(index, amountDollars, date, category, error);
+    return writeExpense(index, amountDollars, date, category, expenses_.at(index).tags, error);
 }
 
 bool BudgetModel::addExpense(const char *amountDollars, const QDate &date, QString *error) {
@@ -191,7 +197,7 @@ bool BudgetModel::addExpense(std::nullptr_t, const QDate &, QString *error) {
 }
 
 bool BudgetModel::writeExpense(qsizetype index, const QString &amountDollars, const QDate &date,
-                               const QString &category, QString *error) {
+                               const QString &category, const QStringList &tags, QString *error) {
     const QString text = amountDollars.trimmed();
     if (text.isEmpty()) {
         if (error) *error = QStringLiteral("Expense amount is required.");
@@ -224,7 +230,18 @@ bool BudgetModel::writeExpense(qsizetype index, const QString &amountDollars, co
         return false;
     }
 
-    Expense expense{*cents, date, category.trimmed()};
+    QStringList normalizedTags;
+    for (const QString &tag : tags) {
+        const QString normalized = tag.trimmed();
+        if (normalized.isEmpty()) continue;
+        if (normalized.size() > ExpenseTagRules::maxLength) {
+            if (error) *error = QStringLiteral("A tag cannot be longer than 32 characters.");
+            return false;
+        }
+        if (!normalizedTags.contains(normalized, Qt::CaseInsensitive))
+            normalizedTags.append(normalized);
+    }
+    Expense expense{*cents, date, category.trimmed(), normalizedTags};
     if (append) expenses_.append(expense);
     else expenses_[index] = expense;
     spendingCents_ = updatedSpending;

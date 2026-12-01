@@ -1,5 +1,8 @@
 #include "BudgetView.h"
 
+#include "ExpenseTagRules.h"
+#include "ExpenseTagStrip.h"
+
 #include <QApplication>
 #include <QBitmap>
 #include <QCheckBox>
@@ -660,11 +663,22 @@ void fillRow(QTableWidget *table, int row, const QStringList &values) {
     }
 }
 
+void setExpenseTags(QTableWidget *table, int row, const ExpenseRow &expense) {
+    if (expense.tags.isEmpty()) {
+        table->removeCellWidget(row, 2);
+        return;
+    }
+    auto *strip = new ExpenseTagStrip;
+    strip->setExpense(expense);
+    table->setCellWidget(row, 2, strip);
+}
+
 void fillDatedExpenses(QTableWidget *table, const QVector<ExpenseRow> &expenses) {
     table->setRowCount(expenses.size());
     for (int index = 0; index < expenses.size(); ++index) {
         const auto &expense = expenses.at(index);
         fillRow(table, index, {expense.date, expense.amount});
+        setExpenseTags(table, index, expense);
     }
 }
 
@@ -1274,8 +1288,10 @@ QWidget *BudgetView::makeHomePage() {
         details->setSpacing(2);
         details->addWidget(expense.category);
         details->addWidget(expense.date);
-        row->addLayout(details);
-        row->addStretch();
+        expense.tags = new ExpenseTagStrip;
+        expense.tags->setFixedHeight(24);
+        details->addWidget(expense.tags);
+        row->addLayout(details, 1);
         row->addWidget(expense.amount);
         activity->addWidget(expense.container);
     }
@@ -1355,12 +1371,18 @@ QWidget *BudgetView::makeBudgetOverviewPage() {
     layout->addWidget(overviewFeedback_);
 
     layout->addWidget(makeLabel(QStringLiteral("Transactions"), 17, true));
-    budgetOverviewTransactions_ = makeTable({QStringLiteral("Date"), QStringLiteral("Amount")});
+    budgetOverviewTransactions_ = makeTable(
+        {QStringLiteral("Date"), QStringLiteral("Amount"), QStringLiteral("Tags")});
     budgetOverviewTransactions_->setObjectName(QStringLiteral("budgetOverviewTransactions"));
     budgetOverviewTransactions_->setAccessibleName(QStringLiteral("Budget transactions"));
     budgetOverviewTransactions_->setAccessibleDescription(QStringLiteral("Newest first."));
     budgetOverviewTransactions_->setSelectionMode(QAbstractItemView::NoSelection);
     alignColumns(budgetOverviewTransactions_, {1});
+    auto *columns = budgetOverviewTransactions_->horizontalHeader();
+    columns->setMinimumSectionSize(0);
+    columns->setSectionResizeMode(0, QHeaderView::ResizeToContents);
+    columns->setSectionResizeMode(1, QHeaderView::ResizeToContents);
+    columns->moveSection(2, 1);
     budgetOverviewEmpty_ = makeEmptyState(budgetOverviewTransactions_,
         QStringLiteral("No transactions yet"),
         QStringLiteral("Expenses must match the category and dates."));
@@ -1658,6 +1680,29 @@ QWidget *BudgetView::makeExpenseForm() {
     addField(fields, QStringLiteral("Category"), expenseCategory_);
     addField(fields, QStringLiteral("Date"), expenseDate_);
     expenseLayout->addLayout(fields);
+    auto *tagsHeading = new QHBoxLayout;
+    tagsHeading->addWidget(makeLabel(QStringLiteral("Tags"), 12, true), 1);
+    auto *addTag = makeButton(QStringLiteral("Add tag"));
+    addTag->setObjectName(QStringLiteral("addExpenseTag"));
+    connect(addTag, &QPushButton::clicked, this, &BudgetView::addExpenseTag);
+    tagsHeading->addWidget(addTag);
+    expenseLayout->addLayout(tagsHeading);
+    auto *tagScroll = new QScrollArea;
+    tagScroll->setObjectName(QStringLiteral("expenseTagsScroll"));
+    tagScroll->setFrameShape(QFrame::NoFrame);
+    tagScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+    tagScroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    tagScroll->setWidgetResizable(true);
+    tagScroll->setFixedHeight(44);
+    expenseTags_ = new QWidget;
+    expenseTags_->setObjectName(QStringLiteral("expenseTags"));
+    expenseTags_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    expenseTagsLayout_ = new QHBoxLayout(expenseTags_);
+    expenseTagsLayout_->setContentsMargins(2, 3, 2, 3);
+    expenseTagsLayout_->setSpacing(6);
+    tagScroll->setWidget(expenseTags_);
+    expenseLayout->addWidget(tagScroll);
+    refreshExpenseTags();
     expenseFeedback_ = makeLabel(QString(), 11);
     expenseFeedback_->setObjectName(QStringLiteral("expenseFeedback"));
     expenseFeedback_->setAccessibleDescription(QStringLiteral("Expense status"));
@@ -1673,7 +1718,8 @@ QWidget *BudgetView::makeExpenseForm() {
     expenseLayout->addWidget(saveExpenseButton);
     QWidget::setTabOrder(expenseAmount_, expenseCategory_);
     QWidget::setTabOrder(expenseCategory_, expenseDate_);
-    QWidget::setTabOrder(expenseDate_, saveExpenseButton);
+    QWidget::setTabOrder(expenseDate_, addTag);
+    QWidget::setTabOrder(addTag, saveExpenseButton);
     return expenseBox;
 }
 
@@ -1717,7 +1763,8 @@ QWidget *BudgetView::makeExpenseHistoryPage() {
         controller_.requestDeleteExpense(selectedRow(expensesTable_));
     });
 
-    expensesTable_ = makeTable({QStringLiteral("Category and date"), QStringLiteral("Amount")});
+    expensesTable_ = makeTable(
+        {QStringLiteral("Category and date"), QStringLiteral("Amount"), QStringLiteral("Tags")});
     expensesTable_->setObjectName(QStringLiteral("expenseHistory"));
     expensesTable_->setAccessibleName(QStringLiteral("Expense history"));
     expensesTable_->horizontalHeader()->hide();
@@ -1725,6 +1772,8 @@ QWidget *BudgetView::makeExpenseHistoryPage() {
     expensesTable_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     expensesTable_->verticalHeader()->setDefaultSectionSize(kExpenseHistoryRowHeight);
     alignColumns(expensesTable_, {1});
+    expensesTable_->horizontalHeader()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
+    expensesTable_->horizontalHeader()->moveSection(2, 1);
     expensesTable_->setItemDelegateForColumn(0, new ExpenseHistoryDelegate(expensesTable_));
     expensesEmpty_ = makeEmptyState(expensesTable_, QStringLiteral("No expenses yet"),
                                     QStringLiteral("Save an expense to see it here."));
@@ -1881,6 +1930,13 @@ void BudgetView::applyAppearance() {
             background: @card; border: 1px solid @grid; border-radius: @sheetRadius;
         }
         QWidget#expenseSheetForm { background: @card; }
+        QScrollArea#expenseTagsScroll { background: transparent; border: none; }
+        QLabel#expenseTagBubble, QPushButton#expenseTagPill {
+            background: @tagFill; color: @tagInk; border: 1px solid transparent;
+            border-radius: 10px; padding: 0 5px; min-height: 0;
+        }
+        QPushButton#expenseTagPill:hover { border-color: @tagInk; }
+        QPushButton#expenseTagPill:focus { border-color: @link; }
         QPushButton#budgetCard {
             background: @card; border: 1px solid @grid; border-radius: 15px; padding: 0;
         }
@@ -1997,6 +2053,8 @@ void BudgetView::applyAppearance() {
             border: none; border-bottom: 1px solid @grid; padding: 7px 6px;
         }
     )");
+    style.replace("@tagFill", dark ? "#2d3948" : "#eaf0f6");
+    style.replace("@tagInk", dark ? "#c0d1e2" : "#425b72");
     style.replace("@muted", muted.name());
     style.replace("@card", card.name());
     style.replace("@canvas", canvas.name());
@@ -2075,13 +2133,89 @@ void BudgetView::saveBudget() {
 void BudgetView::saveExpense() {
     if (!expenseSheet_->acceptsInput()) return;
     if (controller_.addExpense(expenseAmount_->text(), expenseDate_->date(),
-                               expenseCategory_->currentText())) {
+                               expenseCategory_->currentText(), pendingExpenseTags_)) {
+        pendingExpenseTags_.clear();
+        refreshExpenseTags();
         expenseAmount_->clear();
         setInlineMessage(feedback_, expenseFeedback_->text(), expenseFeedback_->property("error").toBool());
         expenseSheet_->dismiss();
     } else {
         expenseAmount_->setFocus();
     }
+}
+
+void BudgetView::addExpenseTag() {
+    QDialog dialog(this);
+    dialog.setWindowTitle(QStringLiteral("Add tag"));
+    auto *layout = new QVBoxLayout(&dialog);
+    layout->addWidget(new QLabel(QStringLiteral("Tag name"), &dialog));
+    auto *input = new QLineEdit(&dialog);
+    input->setObjectName(QStringLiteral("expenseTagInput"));
+    input->setMaxLength(ExpenseTagRules::maxLength);
+    input->setPlaceholderText(QStringLiteral("e.g. textbook"));
+    input->setAccessibleDescription(QStringLiteral("Tag name, up to 32 characters."));
+    layout->addWidget(input);
+    auto *tagFeedback = makeLabel(QString(), 11);
+    tagFeedback->setObjectName(QStringLiteral("expenseTagFeedback"));
+    tagFeedback->setAccessibleDescription(QStringLiteral("Tag validation message"));
+    layout->addWidget(tagFeedback);
+    auto *buttons = new QHBoxLayout;
+    buttons->addStretch();
+    auto *cancel = makeButton(QStringLiteral("Cancel"));
+    auto *add = makeButton(QStringLiteral("Add"), true);
+    buttons->addWidget(cancel);
+    buttons->addWidget(add);
+    layout->addLayout(buttons);
+    connect(cancel, &QPushButton::clicked, &dialog, &QDialog::reject);
+    connect(add, &QPushButton::clicked, &dialog, [this, &dialog, input, tagFeedback] {
+        const QString tag = input->text().trimmed();
+        if (tag.isEmpty()) {
+            setInlineMessage(tagFeedback, QStringLiteral("Enter a tag name."), true);
+            input->setFocus();
+            return;
+        }
+        if (pendingExpenseTags_.contains(tag, Qt::CaseInsensitive)) {
+            setInlineMessage(tagFeedback, QStringLiteral("That tag has already been added."), true);
+            input->setFocus();
+            return;
+        }
+        dialog.accept();
+    });
+    connect(input, &QLineEdit::returnPressed, add, &QPushButton::click);
+    connect(input, &QLineEdit::textChanged, tagFeedback, [tagFeedback] {
+        setInlineMessage(tagFeedback, {}, false);
+    });
+    input->setFocus();
+
+    if (dialog.exec() != QDialog::Accepted) return;
+    const QString tag = input->text().trimmed();
+    pendingExpenseTags_.append(tag);
+    setInlineMessage(expenseFeedback_, {}, false);
+    refreshExpenseTags();
+}
+
+void BudgetView::refreshExpenseTags() {
+    while (QLayoutItem *item = expenseTagsLayout_->takeAt(0)) {
+        delete item->widget();
+        delete item;
+    }
+    if (pendingExpenseTags_.isEmpty()) {
+        auto *empty = makeLabel(QStringLiteral("No tags added"), 11, false, true);
+        expenseTagsLayout_->addWidget(empty);
+    } else {
+        for (const QString &tag : pendingExpenseTags_) {
+            auto *bubble = makeLabel(tag, 11);
+            bubble->setTextFormat(Qt::PlainText);
+            bubble->setFixedHeight(22);
+            bubble->setObjectName(QStringLiteral("expenseTagBubble"));
+            bubble->setAccessibleName(QStringLiteral("Tag: %1").arg(tag));
+            bubble->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+            expenseTagsLayout_->addWidget(bubble);
+        }
+    }
+    expenseTagsLayout_->addStretch();
+    expenseTags_->adjustSize();
+    expenseTags_->setFixedHeight(44);
 }
 
 void BudgetView::showHome(const BudgetScreen &screen) {
@@ -2133,6 +2267,8 @@ void BudgetView::showHome(const BudgetScreen &screen) {
             row.glyph->setIcon(category_->itemIcon(category_->findText(expense.category)));
             row.category->setText(expense.category);
             row.date->setText(expense.date);
+            row.tags->setExpense(expense);
+            row.tags->setVisible(!expense.tags.isEmpty());
             row.amount->setText(expense.amount);
         }
     }
@@ -2166,7 +2302,7 @@ void BudgetView::showScreen(const BudgetScreen &screen) {
     amountFont.setBold(true);
     for (int row = 0; row < screen.expenses.size(); ++row) {
         const ExpenseRow &expense = screen.expenses.at(row);
-        fillRow(expensesTable_, row, {expense.category, expense.amount});
+        fillRow(expensesTable_, row, {expense.category, expense.amount, QString()});
         auto *category = expensesTable_->item(row, 0);
         category->setData(Qt::UserRole, expense.date);
         const QString description = QStringLiteral("%1, %2").arg(expense.category, expense.date);
@@ -2175,6 +2311,7 @@ void BudgetView::showScreen(const BudgetScreen &screen) {
         auto *amount = expensesTable_->item(row, 1);
         amount->setFont(amountFont);
         amount->setToolTip(expense.amount);
+        setExpenseTags(expensesTable_, row, expense);
     }
 
     // Rows may have moved or gone, so a delete must not act on a stale highlight. This runs after

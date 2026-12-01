@@ -1,4 +1,4 @@
-// Saving the expense category as schema version 2, and upgrading a version 1 file safely.
+// Saving expense categories and tags, and upgrading older schema versions safely.
 // The version 1
 // file here is built with raw SQL, the way the app wrote it before this change, and holds the
 // two identical "Meal plan" rows that Huy's real file has.
@@ -65,6 +65,23 @@ bool writeV1(const QString &path, const QStringList &extra = {}) {
     return rawExec(path, statements);
 }
 
+bool writeV2(const QString &path) {
+    const QStringList statements = {
+        QStringLiteral("CREATE TABLE budgets("
+                       "position INTEGER PRIMARY KEY, category TEXT NOT NULL,"
+                       " amount_cents INTEGER NOT NULL, start_date TEXT NOT NULL,"
+                       " end_date TEXT NOT NULL)"),
+        QStringLiteral("CREATE TABLE expenses("
+                       "position INTEGER PRIMARY KEY, amount_dollars TEXT NOT NULL,"
+                       " date TEXT NOT NULL, category TEXT NOT NULL DEFAULT '')"),
+        QStringLiteral("INSERT INTO budgets VALUES(0, 'Food', 10000,"
+                       " '2026-03-01', '2026-03-31')"),
+        QStringLiteral("INSERT INTO expenses VALUES(0, '12.5', '2026-03-02', 'Food')"),
+        QStringLiteral("PRAGMA user_version = 2"),
+    };
+    return rawExec(path, statements);
+}
+
 int userVersion(const QString &path) { return rawInt(path, "PRAGMA user_version"); }
 
 // The app's wiring order: store, display, then loadSaved().
@@ -91,9 +108,9 @@ struct App {
 
 }
 
-// ---- A new file is version 2 ---------------------------------------------------------
+// ---- A new file is version 3 ---------------------------------------------------------
 
-TEST_CASE("a new file is version 2, has the category column, and makes no backup") {
+TEST_CASE("a new file is version 3, has category and tags columns, and makes no backup") {
     TempDir tmp;
     {
         BudgetStore store(tmp.path());
@@ -102,9 +119,32 @@ TEST_CASE("a new file is version 2, has the category column, and makes no backup
         REQUIRE(store.save(model));
     }
 
-    CHECK(userVersion(tmp.path()) == 2);
+    CHECK(userVersion(tmp.path()) == 3);
     CHECK(rawInt(tmp.path(), "SELECT COUNT(*) FROM pragma_table_info('expenses')"
                              " WHERE name = 'category'") == 1);
+    CHECK(rawInt(tmp.path(), "SELECT COUNT(*) FROM pragma_table_info('expenses')"
+                             " WHERE name = 'tags'") == 1);
+    CHECK_FALSE(QFile::exists(backupPath(tmp.path())));
+}
+
+TEST_CASE("a version 2 file upgrades tags without changing its expense data") {
+    TempDir tmp;
+    REQUIRE(writeV2(tmp.path()));
+    BudgetStore store(tmp.path());
+    BudgetModel model;
+
+    REQUIRE(store.load(model));
+
+    CHECK(userVersion(tmp.path()) == 3);
+    REQUIRE(model.budgets().size() == 1);
+    CHECK(model.budgets().at(0).category == QStringLiteral("Food"));
+    REQUIRE(model.expenses().size() == 1);
+    CHECK(model.expenses().at(0).category == QStringLiteral("Food"));
+    CHECK(model.expenses().at(0).amountCents.toString() == QStringLiteral("1250"));
+    CHECK(model.expenses().at(0).tags.isEmpty());
+    const auto tags = rawRows(tmp.path(), "SELECT tags FROM expenses");
+    REQUIRE(tags.size() == 1);
+    CHECK(tags.at(0).at(0).toString() == QStringLiteral("[]"));
     CHECK_FALSE(QFile::exists(backupPath(tmp.path())));
 }
 
@@ -184,7 +224,7 @@ TEST_CASE("a version 1 file with duplicate budgets loads with both rows and an u
     CHECK(model.expenses().at(0).category.isEmpty());
 }
 
-TEST_CASE("loading a version 1 file upgrades it to 2, changes no row, and keeps a version 1 backup") {
+TEST_CASE("loading a version 1 file upgrades it to 3, changes no row, and keeps a version 1 backup") {
     TempDir tmp;
     REQUIRE(writeV1(tmp.path()));
     const QVector<QVariantList> budgetsBefore = rawRows(tmp.path(), kBudgetRows);
@@ -196,7 +236,7 @@ TEST_CASE("loading a version 1 file upgrades it to 2, changes no row, and keeps 
 
     REQUIRE(store.load(model));
 
-    CHECK(userVersion(tmp.path()) == 2);
+    CHECK(userVersion(tmp.path()) == 3);
     CHECK(rawRows(tmp.path(), kBudgetRows) == budgetsBefore);
     CHECK(rawRows(tmp.path(), kExpenseRows) == expensesBefore);
     CHECK(rawInt(tmp.path(), "SELECT COUNT(*) FROM expenses WHERE category = ''") == 1);
@@ -227,7 +267,7 @@ TEST_CASE("after the upgrade saving works, duplicates are kept, and the backup s
     BudgetModel reloaded;
     REQUIRE(again.load(reloaded));
 
-    CHECK(userVersion(tmp.path()) == 2);
+    CHECK(userVersion(tmp.path()) == 3);
     REQUIRE(reloaded.budgets().size() == 2);
     CHECK(reloaded.budgets().at(0).amountCents == 25000);
     CHECK(reloaded.budgets().at(1).amountCents == 25000);
@@ -251,7 +291,7 @@ TEST_CASE("an existing backup is never overwritten by a later upgrade") {
 
     REQUIRE(store.load(model));
 
-    CHECK(userVersion(tmp.path()) == 2);
+    CHECK(userVersion(tmp.path()) == 3);
     CHECK(model.budgets().size() == 2);
     CHECK(rawRows(backupPath(tmp.path()), kBudgetRows) == backupBefore);
     CHECK(rawInt(backupPath(tmp.path()), "SELECT COUNT(*) FROM budgets WHERE category = 'Food'") == 1);
@@ -321,7 +361,7 @@ TEST_CASE("a 0-byte backup from an earlier crash is left alone and a new timesta
     REQUIRE(store.load(model, &error));
 
     CHECK(error.isEmpty());
-    CHECK(userVersion(tmp.path()) == 2);
+    CHECK(userVersion(tmp.path()) == 3);
     CHECK(QFileInfo(backupPath(tmp.path())).size() == 0);
     const QStringList copies =
         filesMatching(tmp.dir.path(), QStringLiteral("budget.sqlite.v1-backup-*.sqlite"));
@@ -355,7 +395,7 @@ TEST_CASE("a leftover backup temp file from a crash does not block the backup an
     REQUIRE(store.load(model, &error));
 
     CHECK(error.isEmpty());
-    CHECK(userVersion(tmp.path()) == 2);
+    CHECK(userVersion(tmp.path()) == 3);
     CHECK_FALSE(QFile::exists(leftover));
     REQUIRE(QFile::exists(backupPath(tmp.path())));
     CHECK(userVersion(backupPath(tmp.path())) == 1);
@@ -418,15 +458,19 @@ TEST_CASE("an upgraded file and a new file have the same expenses table shape") 
     const QVector<QVariantList> freshShape = rawRows(fresh.path(), "PRAGMA table_info(expenses)");
 
     CHECK(upgradedShape == freshShape);
-    REQUIRE(freshShape.size() == 4);
-    // Columns are cid, name, type, notnull, dflt_value, pk; category is last.
+    REQUIRE(freshShape.size() == 5);
+    // Columns are cid, name, type, notnull, dflt_value, pk; tags is last.
     CHECK(freshShape.at(3).at(1).toString() == QStringLiteral("category"));
     CHECK(freshShape.at(3).at(2).toString() == QStringLiteral("TEXT"));
     CHECK(freshShape.at(3).at(3).toInt() == 1);
     CHECK(freshShape.at(3).at(4).toString() == QStringLiteral("''"));
+    CHECK(freshShape.at(4).at(1).toString() == QStringLiteral("tags"));
+    CHECK(freshShape.at(4).at(2).toString() == QStringLiteral("TEXT"));
+    CHECK(freshShape.at(4).at(3).toInt() == 1);
+    CHECK(freshShape.at(4).at(4).toString() == QStringLiteral("'[]'"));
 }
 
-TEST_CASE("a version 3 file fails to load with the newer-version message and is left alone") {
+TEST_CASE("a version 4 file fails to load with the newer-version message and is left alone") {
     TempDir tmp;
     {
         BudgetStore store(tmp.path());
@@ -436,7 +480,7 @@ TEST_CASE("a version 3 file fails to load with the newer-version message and is 
         REQUIRE(model.addExpense(QStringLiteral("5"), kMar2, QStringLiteral("Food")));
         REQUIRE(store.save(model));
     }
-    REQUIRE(rawExec(tmp.path(), {QStringLiteral("PRAGMA user_version = 3")}));
+    REQUIRE(rawExec(tmp.path(), {QStringLiteral("PRAGMA user_version = 4")}));
     BudgetStore store(tmp.path());
     BudgetModel model;
     QString error;
@@ -446,7 +490,7 @@ TEST_CASE("a version 3 file fails to load with the newer-version message and is 
     CHECK_FALSE(store.save(model, &error));
     CHECK(error == kBlocked);
 
-    CHECK(userVersion(tmp.path()) == 3);
+    CHECK(userVersion(tmp.path()) == 4);
     CHECK(rawInt(tmp.path(), "SELECT COUNT(*) FROM budgets") == 1);
     CHECK(rawInt(tmp.path(), "SELECT COUNT(*) FROM expenses WHERE category = 'Food'") == 1);
     CHECK_FALSE(QFile::exists(backupPath(tmp.path())));
