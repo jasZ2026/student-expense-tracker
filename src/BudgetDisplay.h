@@ -16,6 +16,7 @@ struct BudgetRow {
     QString balance;  // "$8.85 left" or "$4.00 over"
     bool overBudget = false;
     bool nearLimit = false;  // at least 80% spent but not over
+    int spendingPercent = 0;
 };
 
 // A budget's current values, ready to fill the editing form.

@@ -278,7 +278,7 @@ BudgetScreen BudgetController::screen() const {
                                formatPeriod(budget),
                                usEnglish.toCurrencyString(budget.amountPerDay()),
                                formatMoney(standing.spent), standing.balance,
-                               standing.overBudget, standing.nearLimit});
+                               standing.overBudget, standing.nearLimit, standing.percent});
         if (budget.startDate <= today && today <= budget.endDate) activeRows.append(row);
     }
     std::stable_sort(activeRows.begin(), activeRows.end(), [&](int left, int right) {
