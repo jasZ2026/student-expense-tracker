@@ -2050,6 +2050,10 @@ void BudgetView::addExpenseTag() {
     input->setPlaceholderText(QStringLiteral("e.g. textbook"));
     input->setAccessibleDescription(QStringLiteral("Tag name, up to 32 characters."));
     layout->addWidget(input);
+    auto *tagFeedback = makeLabel(QString(), 11);
+    tagFeedback->setObjectName(QStringLiteral("expenseTagFeedback"));
+    tagFeedback->setAccessibleDescription(QStringLiteral("Tag validation message"));
+    layout->addWidget(tagFeedback);
     auto *buttons = new QHBoxLayout;
     buttons->addStretch();
     auto *cancel = makeButton(QStringLiteral("Cancel"));
@@ -2058,20 +2062,28 @@ void BudgetView::addExpenseTag() {
     buttons->addWidget(add);
     layout->addLayout(buttons);
     connect(cancel, &QPushButton::clicked, &dialog, &QDialog::reject);
-    connect(add, &QPushButton::clicked, &dialog, &QDialog::accept);
+    connect(add, &QPushButton::clicked, &dialog, [this, &dialog, input, tagFeedback] {
+        const QString tag = input->text().trimmed();
+        if (tag.isEmpty()) {
+            setInlineMessage(tagFeedback, QStringLiteral("Enter a tag name."), true);
+            input->setFocus();
+            return;
+        }
+        if (pendingExpenseTags_.contains(tag, Qt::CaseInsensitive)) {
+            setInlineMessage(tagFeedback, QStringLiteral("That tag has already been added."), true);
+            input->setFocus();
+            return;
+        }
+        dialog.accept();
+    });
     connect(input, &QLineEdit::returnPressed, add, &QPushButton::click);
+    connect(input, &QLineEdit::textChanged, tagFeedback, [tagFeedback] {
+        setInlineMessage(tagFeedback, {}, false);
+    });
     input->setFocus();
 
     if (dialog.exec() != QDialog::Accepted) return;
     const QString tag = input->text().trimmed();
-    if (tag.isEmpty()) {
-        setInlineMessage(expenseFeedback_, QStringLiteral("Enter a tag name."), true);
-        return;
-    }
-    if (pendingExpenseTags_.contains(tag, Qt::CaseInsensitive)) {
-        setInlineMessage(expenseFeedback_, QStringLiteral("That tag has already been added."), true);
-        return;
-    }
     pendingExpenseTags_.append(tag);
     setInlineMessage(expenseFeedback_, {}, false);
     refreshExpenseTags();
