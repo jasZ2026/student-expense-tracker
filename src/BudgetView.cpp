@@ -1671,11 +1671,11 @@ QWidget *BudgetView::makeExpenseForm() {
     tagScroll->setFrameShape(QFrame::NoFrame);
     tagScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
     tagScroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    tagScroll->setWidgetResizable(false);
+    tagScroll->setWidgetResizable(true);
     tagScroll->setFixedHeight(44);
     expenseTags_ = new QWidget;
     expenseTags_->setObjectName(QStringLiteral("expenseTags"));
-    expenseTags_->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Fixed);
+    expenseTags_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     expenseTagsLayout_ = new QHBoxLayout(expenseTags_);
     expenseTagsLayout_->setContentsMargins(2, 3, 2, 3);
     expenseTagsLayout_->setSpacing(6);
