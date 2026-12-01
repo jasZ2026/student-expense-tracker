@@ -912,7 +912,6 @@ public:
         panel_->setWidget(form_);
         hide();
 
-        slide_.setEasingCurve(QEasingCurve::OutCubic);
         connect(&slide_, &QVariantAnimation::valueChanged, this, [this](const QVariant &value) {
             progress_ = value.toReal();
             positionPanel();
@@ -996,7 +995,8 @@ private:
         }
         slide_.setStartValue(progress_);
         slide_.setEndValue(position);
-        slide_.setDuration(closing_ ? 150 : 200);
+        slide_.setEasingCurve(closing_ ? QEasingCurve::OutCubic : QEasingCurve::InOutSine);
+        slide_.setDuration(closing_ ? 150 : 450);
         slide_.start();
     }
 
