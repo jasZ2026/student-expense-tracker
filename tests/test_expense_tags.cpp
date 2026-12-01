@@ -28,6 +28,23 @@ TEST_CASE("expense tags are trimmed, non-empty, case-insensitively unique, and p
     CHECK(model.totalSpendingCents().toString() == QStringLiteral("1450"));
 }
 
+TEST_CASE("expense tags allow 32 characters and reject longer tags without changing the model") {
+    BudgetModel model;
+    const QString maxLengthTag(32, QLatin1Char('a'));
+    const QString overlongTag(33, QLatin1Char('b'));
+    QString error;
+
+    REQUIRE(model.addExpense("5", kDate, QString(), {maxLengthTag}, &error));
+    CHECK(error.isEmpty());
+    CHECK(model.expenses().at(0).tags == QStringList{maxLengthTag});
+
+    CHECK_FALSE(model.addExpense("10", kDate, QString(), {overlongTag}, &error));
+    CHECK(error == QStringLiteral("A tag cannot be longer than 32 characters."));
+    REQUIRE(model.expenses().size() == 1);
+    CHECK(model.expenses().at(0).tags == QStringList{maxLengthTag});
+    CHECK(model.totalSpendingCents().toString() == QStringLiteral("500"));
+}
+
 TEST_CASE("expense tags are passed through to the displayed expense row") {
     BudgetModel model;
     BudgetController controller(model);

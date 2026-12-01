@@ -48,7 +48,7 @@ Neither type uses floating-point numbers, so totals never pick up rounding error
 
 ### Expense
 
-Each expense is stored as a record with an exact amount, date, optional category, and a list of tags. Tags are trimmed, non-empty, and unique without regard to case for each expense. They are separate from the category, do not affect budget calculations, and are saved with the expense. Expenses without a category are shown as Uncategorized.
+Each expense is stored as a record with an exact amount, date, optional category, and a list of tags. Tags are trimmed, non-empty, no longer than 32 Qt text units, and unique without regard to case for each expense. The entry field prevents typing or pasting beyond the limit; the model also rejects overlong tags. Tags are separate from the category, do not affect budget calculations, and are saved with the expense. Expenses without a category are shown as Uncategorized.
 
 ## Business rules
 

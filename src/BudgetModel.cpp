@@ -1,4 +1,5 @@
 #include "BudgetModel.h"
+#include "ExpenseTagRules.h"
 
 #include <QRegularExpression>
 
@@ -222,7 +223,12 @@ bool BudgetModel::addExpenseCents(const DecimalCents &amountCents, const QDate &
     QStringList normalizedTags;
     for (const QString &tag : tags) {
         const QString normalized = tag.trimmed();
-        if (!normalized.isEmpty() && !normalizedTags.contains(normalized, Qt::CaseInsensitive))
+        if (normalized.isEmpty()) continue;
+        if (normalized.size() > ExpenseTagRules::maxLength) {
+            if (error) *error = QStringLiteral("A tag cannot be longer than 32 characters.");
+            return false;
+        }
+        if (!normalizedTags.contains(normalized, Qt::CaseInsensitive))
             normalizedTags.append(normalized);
     }
     expenses_.append(Expense{amountCents, date, category.trimmed(), normalizedTags});

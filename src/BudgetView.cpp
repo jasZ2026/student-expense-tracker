@@ -1,5 +1,7 @@
 #include "BudgetView.h"
 
+#include "ExpenseTagRules.h"
+
 #include <QApplication>
 #include <QBitmap>
 #include <QCheckBox>
@@ -2044,7 +2046,9 @@ void BudgetView::addExpenseTag() {
     layout->addWidget(new QLabel(QStringLiteral("Tag name"), &dialog));
     auto *input = new QLineEdit(&dialog);
     input->setObjectName(QStringLiteral("expenseTagInput"));
+    input->setMaxLength(ExpenseTagRules::maxLength);
     input->setPlaceholderText(QStringLiteral("e.g. textbook"));
+    input->setAccessibleDescription(QStringLiteral("Tag name, up to 32 characters."));
     layout->addWidget(input);
     auto *buttons = new QHBoxLayout;
     buttons->addStretch();
