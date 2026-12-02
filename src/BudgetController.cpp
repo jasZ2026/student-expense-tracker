@@ -616,25 +616,43 @@ bool BudgetController::updateBudget(int shownRow, const QString &category,
 bool BudgetController::addExpense(const QString &amountText, const QDate &date,
                                   const QString &category, const QStringList &tags) {
     QString error;
-    const bool saved = model_.addExpense(amountText, date, category, tags, &error);
-    QString message = QStringLiteral("Expense saved.");
+    if (!model_.addExpense(amountText, date, category, tags, &error))
+        return commitAndShow(false, error, {});
+    return showSavedExpense(model_.expenses().size() - 1, QStringLiteral("Expense saved."));
+}
+
+std::optional<ExpenseForm> BudgetController::expenseForm(int shownRow) const {
+    const auto order = shownExpenseOrder();
+    if (shownRow < 0 || shownRow >= order.size()) return std::nullopt;
+    const Expense &expense = model_.expenses().at(order.at(shownRow));
+    return ExpenseForm{expense.amountCents.toDollarsString(), expense.date, expense.category};
+}
+
+bool BudgetController::updateExpense(int shownRow, const QString &amountText, const QDate &date,
+                                     const QString &category) {
+    const auto order = shownExpenseOrder();
+    const qsizetype index = shownRow >= 0 && shownRow < order.size() ? order.at(shownRow) : -1;
+    QString error;
+    if (!model_.replaceExpense(index, amountText, date, category, &error))
+        return commitAndShow(false, error, {});
+    return showSavedExpense(index, QStringLiteral("Expense updated."));
+}
+
+bool BudgetController::showSavedExpense(qsizetype index, QString message) {
+    const Expense &expense = model_.expenses().at(index);
     bool overBudget = false;
-    if (saved) {
-        // Warn about the budget this expense counts toward, if it is over or near its limit.
-        const Expense &expense = model_.expenses().constLast();
-        for (const Budget &budget : model_.budgets()) {
-            if (!matchesBudget(expense, budget)) continue;
-            const BudgetStanding standing = standingOf(budget, model_.expenses());
-            overBudget = standing.overBudget;
-            if (overBudget)
-                message += QStringLiteral(" %1 is %2 budget.").arg(budget.category, standing.balance);
-            else if (standing.nearLimit)
-                message += QStringLiteral(" %1 has used %2% of its budget: %3.")
-                               .arg(budget.category).arg(standing.percent).arg(standing.balance);
-            break;
-        }
+    for (const Budget &budget : model_.budgets()) {
+        if (!matchesBudget(expense, budget)) continue;
+        const BudgetStanding standing = standingOf(budget, model_.expenses());
+        overBudget = standing.overBudget;
+        if (overBudget)
+            message += QStringLiteral(" %1 is %2 budget.").arg(budget.category, standing.balance);
+        else if (standing.nearLimit)
+            message += QStringLiteral(" %1 has used %2% of its budget: %3.")
+                           .arg(budget.category).arg(standing.percent).arg(standing.balance);
+        break;
     }
-    return commitAndShow(saved, error, message, overBudget);
+    return commitAndShow(true, {}, message, overBudget);
 }
 
 bool BudgetController::requestDeleteBudget(int shownRow) {

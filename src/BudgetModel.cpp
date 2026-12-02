@@ -169,26 +169,21 @@ bool BudgetModel::addExpense(const QString &amountDollars, const QDate &date, QS
 
 bool BudgetModel::addExpense(const QString &amountDollars, const QDate &date,
                              const QString &category, QString *error) {
-    return addExpense(amountDollars, date, category, QStringList(), error);
+    return addExpense(amountDollars, date, category, {}, error);
 }
 
 bool BudgetModel::addExpense(const QString &amountDollars, const QDate &date,
                              const QString &category, const QStringList &tags, QString *error) {
-    const QString text = amountDollars.trimmed();
-    if (text.isEmpty()) return addExpense(nullptr, date, error);
+    return writeExpense(expenses_.size(), amountDollars, date, category, tags, error);
+}
 
-    if (!isDecimalDollars(text)) {
-        if (error) *error = QStringLiteral("Enter a decimal dollar amount such as 12.99.");
+bool BudgetModel::replaceExpense(qsizetype index, const QString &amountDollars, const QDate &date,
+                                 const QString &category, QString *error) {
+    if (index < 0 || index >= expenses_.size()) {
+        if (error) *error = QStringLiteral("Choose an expense to edit.");
         return false;
     }
-
-    // Shift dollar digits into cents: "12.345" -> 1234.5 cents, without rounding.
-    const auto cents = DecimalCents::fromDollars(text);
-    if (!cents) {
-        if (error) *error = QStringLiteral("Expense amount cannot be represented.");
-        return false;
-    }
-    return addExpenseCents(*cents, date, category, tags, error);
+    return writeExpense(index, amountDollars, date, category, expenses_.at(index).tags, error);
 }
 
 bool BudgetModel::addExpense(const char *amountDollars, const QDate &date, QString *error) {
@@ -201,15 +196,30 @@ bool BudgetModel::addExpense(std::nullptr_t, const QDate &, QString *error) {
     return false;
 }
 
-bool BudgetModel::addExpenseCents(const DecimalCents &amountCents, const QDate &date,
-                                  const QString &category, const QStringList &tags,
-                                  QString *error) {
-    if (amountCents.isNegative()) {
+bool BudgetModel::writeExpense(qsizetype index, const QString &amountDollars, const QDate &date,
+                               const QString &category, const QStringList &tags, QString *error) {
+    const QString text = amountDollars.trimmed();
+    if (text.isEmpty()) {
+        if (error) *error = QStringLiteral("Expense amount is required.");
+        return false;
+    }
+    if (!isDecimalDollars(text)) {
+        if (error) *error = QStringLiteral("Enter a decimal dollar amount such as 12.99.");
+        return false;
+    }
+    const auto cents = DecimalCents::fromDollars(text);
+    if (!cents) {
+        if (error) *error = QStringLiteral("Expense amount cannot be represented.");
+        return false;
+    }
+    if (cents->isNegative()) {
         if (error) *error = QStringLiteral("Expense amount cannot be negative.");
         return false;
     }
-    // Check a candidate total first so rejected expenses leave balances unchanged.
-    const DecimalCents updatedSpending = spendingCents_ + amountCents;
+    const bool append = index == expenses_.size();
+    const DecimalCents otherSpending = append ? spendingCents_
+                                              : spendingCents_ - expenses_.at(index).amountCents;
+    const DecimalCents updatedSpending = otherSpending + *cents;
     if (DecimalCents(std::numeric_limits<qint64>::max()) < updatedSpending) {
         if (error) *error = QStringLiteral("Total spending is too large.");
         return false;
@@ -231,7 +241,9 @@ bool BudgetModel::addExpenseCents(const DecimalCents &amountCents, const QDate &
         if (!normalizedTags.contains(normalized, Qt::CaseInsensitive))
             normalizedTags.append(normalized);
     }
-    expenses_.append(Expense{amountCents, date, category.trimmed(), normalizedTags});
+    Expense expense{*cents, date, category.trimmed(), normalizedTags};
+    if (append) expenses_.append(expense);
+    else expenses_[index] = expense;
     spendingCents_ = updatedSpending;
     if (error) error->clear();
     return true;

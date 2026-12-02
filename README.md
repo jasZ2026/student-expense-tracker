@@ -8,7 +8,7 @@ A native Qt Widgets and C++ walking skeleton for CSCI 187, built on the [course 
 - View the combined budget total and each budget's amount per day.
 - View categories in the budget list, with each budget's spending and what is left (shown in red when it is over). Spending counts only expenses in that category and inside the budget's dates. Double-click a budget to see those expenses. When the window is too narrow for every column, the table hides Period and Planned per day instead of scrolling sideways or cutting them off; double-clicking a budget still shows both in its details.
 - Reject negative amounts and end dates before start dates in the model.
-- Record expenses with an amount and a date (today by default) in the GUI.
+- Record expenses with an amount and a date (today by default) in the GUI. From **Home → Recent transactions → View all**, select a transaction and choose **Edit expense** to change its amount, date, or category. Saving updates the affected budgets and spending totals.
 - View total spending, remaining budget (negative when overspent), and a newest-first list of expenses.
 - Select a month in **Analytics** to see spending by category, a comparison with the previous month, and progress on today's active budgets.
 - Delete a budget or an expense: select its row and click **Delete budget** or **Delete expense**. The app asks you to confirm first. **Deletes can't be undone.**
@@ -23,7 +23,7 @@ The planned daily amount includes both the start and end dates.
 - **Entering amounts.** The GUI provides budget entry and update, expense entry, the totals, and the expense list. You type amounts as dollar text, and the model validates them.
 - **Duplicate budgets.** Adding a budget for a category that already has one in an overlapping time frame doesn't create a second budget. The app tells you about the existing budget and lets you update it, choose another category, or cancel.
 - **Expense categories.** You can give each expense one of the budget categories, and the expense list shows it in a Category column. Expenses saved before categories existed show as Uncategorized.
-- **Expense tags.** Add one or more tags while logging an expense. Tags are separate from its category, stay with that expense after saving, and the first tag is shown inline in recent activity, expense history, and budget details. Open the tag button to view all tags.
+- **Expense tags.** Add one or more tags while logging an expense. Home, expense history, and budget details show up to two tags per expense. A +N pill counts additional tags. Select any pill to see the full list. Editing the amount, date, or category preserves the tags.
 - **Upgrade backup.** The first time the app opens and upgrades a version 1 data file, it first copies the file to `budget.sqlite.v1-backup.sqlite` in the same folder. If that name already exists, it uses a timestamped name instead. It never replaces an existing backup.
 
 ## Spending analytics
